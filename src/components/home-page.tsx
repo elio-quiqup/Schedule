@@ -38,7 +38,7 @@ export function HomePage() {
   const myKeys = (data?.holdings ?? []).filter((h) => h.person_id === me.id).map((h) => data?.keys.find((k) => k.id === h.key_id)).filter(Boolean);
 
   return (
-    <div className="mx-auto max-w-[1000px] px-6 pb-12 pt-8">
+    <div className="px-6 pb-12 pt-8">
       <p className="text-[13px] text-text-3">{format(new Date(), "EEEE d MMMM")}</p>
       <h1 className="mt-1 text-[28px] font-semibold tracking-tight">{greet}, {me.display_name}.</h1>
 

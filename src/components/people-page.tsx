@@ -10,6 +10,7 @@ import { supabase } from "@/lib/supabase/client";
 import { useWorkspaceData } from "@/lib/use-workspace-data";
 import { can, type Person } from "@/lib/types";
 import { cn } from "@/lib/cn";
+import { Select as ThemedSelect } from "./pickers";
 
 type Draft = Partial<Person> & { full_name: string; display_name: string };
 
@@ -68,7 +69,7 @@ export function PeoplePage() {
   }
 
   return (
-    <div className="mx-auto max-w-[1100px] px-6 pb-12 pt-5">
+    <div className="px-6 pb-12 pt-5">
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-[24px] font-semibold tracking-tight">People</h1>
         <span className="text-[13px] text-text-3">{list.length} people</span>
@@ -158,11 +159,8 @@ export function PeoplePage() {
   );
 }
 
-function Select({ value, onChange, options, empty }: { value: string; onChange: (v: string) => void; options: { id: string; name: string }[]; empty?: string }) {
+function Select({ value, onChange, options, empty }: { value: string; onChange: (v: string) => void; options: { id: string; name: string; color?: string }[]; empty?: string }) {
   return (
-    <select value={value} onChange={(e) => onChange(e.target.value)} className="h-10 rounded-xl border border-line bg-surface-2 px-3 text-[13px] outline-none focus:border-accent/60">
-      {empty && <option value="">{empty}</option>}
-      {options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-    </select>
+    <ThemedSelect value={value} onChange={onChange} options={[...(empty ? [{ value: "", label: empty }] : []), ...options.map((o) => ({ value: o.id, label: o.name, color: o.color }))]} />
   );
 }

@@ -41,7 +41,7 @@ export function SettingsPage() {
   const go = (id: string) => { setTab(id); router.replace(`/settings?tab=${id}`, { scroll: false }); };
 
   return (
-    <div className="mx-auto flex max-w-[1200px] gap-8 px-6 pb-16 pt-5">
+    <div className="flex gap-8 px-6 pb-16 pt-5">
       <aside className="sticky top-12 h-fit w-52 shrink-0">
         <h1 className="mb-5 text-[24px] font-semibold tracking-tight">Settings</h1>
         {TABS.map((g) => {

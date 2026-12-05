@@ -15,6 +15,7 @@ import { can, type Assignment, type KeyLog } from "@/lib/types";
 import { iso, weekDays, weekStartOf } from "@/lib/time";
 import { alpha, cellKey, keyFlags } from "./schedule/logic";
 import { cn } from "@/lib/cn";
+import { Select } from "./pickers";
 
 const ACTION_TEXT: Record<string, string> = {
   claimed: "claimed",
@@ -88,7 +89,7 @@ export function KeysPage() {
   const shownLogs = (logs ?? []).filter((l) => filterKey === "all" || l.key_id === filterKey);
 
   return (
-    <div className="mx-auto max-w-[1100px] px-6 pb-12 pt-5">
+    <div className="px-6 pb-12 pt-5">
       <div className="flex items-center gap-3">
         <h1 className="text-[24px] font-semibold tracking-tight">Keys</h1>
         <span className="text-[13px] text-text-3">Who holds which office key, and who carries one on each shift.</span>
@@ -203,10 +204,7 @@ export function KeysPage() {
         title="Key log"
         description="Every claim, hand-back and shift assignment."
         actions={
-          <select value={filterKey} onChange={(e) => setFilterKey(e.target.value)} className="h-8 rounded-lg border border-line bg-surface-2 px-2 text-[12px]">
-            <option value="all">All keys</option>
-            {data.keys.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}
-          </select>
+          <Select size="sm" ariaLabel="Filter by key" value={filterKey} onChange={setFilterKey} options={[{ value: "all", label: "All keys" }, ...data.keys.map((k) => ({ value: k.id, label: k.name, color: k.color }))]} className="w-36" />
         }
       >
         {logs === null ? (

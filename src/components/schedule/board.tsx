@@ -9,7 +9,7 @@ import { toast } from "sonner";
 import {
   ChevronLeft, ChevronRight, Copy, Redo2, Undo2, Search, KeyRound, Home, Building2, Tag as TagIcon, CalendarOff,
   Plane, Thermometer, Hourglass, Eraser, ClipboardPaste, Pencil, StickyNote, AlertTriangle, Check, Clock3, MousePointer2,
-  ChevronDown, Send, Users, CalendarDays,
+  ChevronDown, Send, Users, CalendarDays, LayoutList,
 } from "lucide-react";
 import { useApp } from "@/components/app-context";
 import { Button, Modal, Skeleton } from "@/components/ui";
@@ -20,6 +20,8 @@ import { iso, weekDays, weekStartOf, hours } from "@/lib/time";
 import { cn } from "@/lib/cn";
 import { Cell } from "./cell";
 import { CellEditor, type EditorSave } from "./cell-editor";
+import { ShiftCounts } from "./shift-counts";
+import { DatePicker } from "@/components/pickers";
 import {
   blankAssignment, cellKey, heldBy, keyFlags, overtimeMinutes, splitKey, staffingFor, toRow, workedMinutes,
 } from "./logic";
@@ -55,6 +57,7 @@ export function ScheduleBoard() {
   const [flash, setFlash] = useState<Set<string>>(new Set());
   const [copyOpen, setCopyOpen] = useState(false);
   const [publishing, setPublishing] = useState(false);
+  const [showCounts, setShowCounts] = useState(false);
   const dragging = useRef(false);
   const clipboard = useRef<{ dr: number; dc: number; a: Assignment | null }[] | null>(null);
   const pendingWrites = useRef(0);
@@ -514,14 +517,27 @@ export function ScheduleBoard() {
               <MousePointer2 size={12} /> {selCount} selected · right-click for actions
             </span>
           )}
+          <Button
+            size="sm"
+            variant="secondary"
+            aria-pressed={showCounts}
+            onClick={() => {
+              setShowCounts((v) => !v);
+              if (!showCounts) setTimeout(() => document.getElementById("shift-counts")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
+            }}
+            className={cn(showCounts && "border-accent/50 text-accent")}
+          >
+            <LayoutList size={14} /> Shift counts
+          </Button>
           <div className="ml-auto flex items-center gap-1.5">
             <Button size="sm" variant="secondary" aria-label="Previous week" onClick={() => setWeekStart(iso(addDays(parseISO(weekStart), -7)))}><ChevronLeft size={15} /></Button>
             <Button size="sm" variant="secondary" onClick={() => setWeekStart(iso(weekStartOf(new Date())))}>Today</Button>
             <Button size="sm" variant="secondary" aria-label="Next week" onClick={() => setWeekStart(iso(addDays(parseISO(weekStart), 7)))}><ChevronRight size={15} /></Button>
-            <label className="press relative grid h-8 w-9 cursor-pointer place-items-center rounded-xl border border-line bg-surface-2 hover:border-line-strong" title="Jump to date">
-              <CalendarDays size={14} />
-              <input type="date" className="absolute inset-0 cursor-pointer opacity-0" onChange={(e) => e.target.value && setWeekStart(iso(weekStartOf(parseISO(e.target.value))))} />
-            </label>
+            <DatePicker value={weekStart} onChange={(d) => setWeekStart(iso(weekStartOf(parseISO(d))))}>
+              <button aria-label="Jump to a date" className="press grid h-8 w-9 place-items-center rounded-xl border border-line bg-surface-2 hover:border-line-strong data-[state=open]:border-accent/60">
+                <CalendarDays size={14} />
+              </button>
+            </DatePicker>
           </div>
         </div>
 
@@ -611,9 +627,21 @@ export function ScheduleBoard() {
               ) : (
                 groups.map((g) => (
                   <div key={g.team.id}>
-                    <div className="flex h-8 items-center gap-2 border-b border-line bg-surface-2/60 px-4 text-[11px] font-medium text-text-2">
-                      <span className="size-1.5 rounded-full" style={{ background: g.team.color }} />
-                      {g.team.name} · {g.people.length}
+                    <div className="grid h-8 grid-cols-[220px_repeat(7,minmax(120px,1fr))_96px] border-b border-line bg-surface-2/60 text-[11px] font-medium text-text-2">
+                      <div className="flex items-center gap-2 px-4">
+                        <span className="size-1.5 rounded-full" style={{ background: g.team.color }} />
+                        {g.team.name} · {g.people.length}
+                      </div>
+                      {days.map((d) => {
+                        const on = g.people.filter((p) => cells.get(cellKey(p.id, d))?.kind === "shift").length;
+                        return (
+                          <div key={d} className={cn("flex items-center border-l border-line px-3", d === today && "bg-accent/[0.04]")}>
+                            <span className={cn("tabular-nums", on ? "text-text" : "text-text-3")}>{on}</span>
+                            <span className="ml-1 text-text-3">on shift</span>
+                          </div>
+                        );
+                      })}
+                      <div className="border-l border-line" />
                     </div>
                     {g.people.map((p) => {
                       const r = rows.indexOf(p);
@@ -765,6 +793,21 @@ export function ScheduleBoard() {
           <p className="mt-3 text-[11px] text-text-3">
             Drag to select · Shift-click to extend · Ctrl-click to add · Double-click or Enter to edit · 1–9 shifts · O off · L leave · S sick · P pending · R remote · Ctrl+C / Ctrl+V · Ctrl+Z
           </p>
+        )}
+
+        {showCounts && (
+          <div id="shift-counts" className="scroll-mt-4">
+            <ShiftCounts
+              days={days}
+              cells={cells}
+              people={data.people.filter((p) => p.active && p.workspace_id === workspace.id)}
+              teams={data.teams.filter((t) => !t.archived)}
+              templates={maps.templates}
+              today={today}
+              initialTeam={team}
+              onClose={() => setShowCounts(false)}
+            />
+          </div>
         )}
 
         <CellEditor

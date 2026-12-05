@@ -8,6 +8,7 @@ import type { WorkspaceData } from "@/lib/use-workspace-data";
 import { alpha, blankAssignment, heldBy } from "./logic";
 import { fmtSeg, hours, segMinutes } from "@/lib/time";
 import { cn } from "@/lib/cn";
+import { TimeInput } from "@/components/pickers";
 
 type Draft = Assignment;
 export type EditorSave = { assignment: Assignment | null; privateNote: string; publicNote: string };
@@ -166,10 +167,10 @@ export function CellEditor({
                 {segs.map((s, i) => (
                   <div key={i} className="flex items-end gap-2">
                     <Field label={i === 0 ? "Start" : `Start (part ${i + 1})`} className="flex-1">
-                      <input type="time" value={s.start} onChange={(e) => { const n = [...segs]; n[i] = { ...s, start: e.target.value }; set({ segments: n }); }} className="h-9 rounded-lg border border-line bg-surface px-2 text-[13px]" />
+                      <TimeInput value={s.start} onChange={(v) => { const n = [...segs]; n[i] = { ...s, start: v }; set({ segments: n }); }} />
                     </Field>
                     <Field label="End" className="flex-1">
-                      <input type="time" value={s.end} onChange={(e) => { const n = [...segs]; n[i] = { ...s, end: e.target.value }; set({ segments: n }); }} className="h-9 rounded-lg border border-line bg-surface px-2 text-[13px]" />
+                      <TimeInput value={s.end} onChange={(v) => { const n = [...segs]; n[i] = { ...s, end: v }; set({ segments: n }); }} />
                     </Field>
                     {segs.length > 1 && (
                       <button aria-label="Remove part" onClick={() => set({ segments: segs.filter((_, j) => j !== i) })} className="press grid size-9 place-items-center rounded-lg text-text-3 hover:bg-surface-3 hover:text-bad">
@@ -197,10 +198,10 @@ export function CellEditor({
             {ot.length > 0 && (
               <div className="anim-rise -mt-3 flex gap-2 rounded-xl bg-surface-2 p-3">
                 <Field label="Overtime from" className="flex-1">
-                  <input type="time" value={ot[0].start} onChange={(e) => set({ overtime_segments: [{ ...ot[0], start: e.target.value }] })} className="h-9 rounded-lg border border-line bg-surface px-2 text-[13px]" />
+                  <TimeInput value={ot[0].start} onChange={(v) => set({ overtime_segments: [{ ...ot[0], start: v }] })} />
                 </Field>
                 <Field label="To" className="flex-1">
-                  <input type="time" value={ot[0].end} onChange={(e) => set({ overtime_segments: [{ ...ot[0], end: e.target.value }] })} className="h-9 rounded-lg border border-line bg-surface px-2 text-[13px]" />
+                  <TimeInput value={ot[0].end} onChange={(v) => set({ overtime_segments: [{ ...ot[0], end: v }] })} />
                 </Field>
               </div>
             )}

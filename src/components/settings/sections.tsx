@@ -11,6 +11,7 @@ import { PERMISSIONS, type Segment, type ShiftTemplate } from "@/lib/types";
 import { fmtSeg, hours, segMinutes } from "@/lib/time";
 import { alpha } from "../schedule/logic";
 import { cn } from "@/lib/cn";
+import { Select, TimeInput } from "../pickers";
 
 type P = { data: WorkspaceData; reload: () => void };
 
@@ -337,20 +338,17 @@ export function ShiftsSection({ data, reload }: P) {
             <div className="grid grid-cols-2 gap-3">
               <Field label="Short code" hint="Shows on the grid, e.g. CB1"><Input value={edit.code ?? ""} onChange={(e) => setEdit({ ...edit, code: e.target.value })} maxLength={6} /></Field>
               <Field label="Category">
-                <select value={edit.category_id ?? ""} onChange={(e) => setEdit({ ...edit, category_id: e.target.value || null })} className="h-10 rounded-xl border border-line bg-surface-2 px-3 text-[13px]">
-                  <option value="">No category</option>
-                  {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select>
+                <Select value={edit.category_id ?? ""} onChange={(v) => setEdit({ ...edit, category_id: v || null })} options={[{ value: "", label: "No category" }, ...cats.map((c) => ({ value: c.id, label: c.name, color: c.color }))]} />
               </Field>
             </div>
             <div className="grid gap-2 rounded-xl bg-surface-2 p-3">
               {(edit.segments ?? []).map((s, i) => (
                 <div key={i} className="flex items-end gap-2">
                   <Field label={i === 0 ? "Start" : `Part ${i + 1} start`} className="flex-1">
-                    <input type="time" value={s.start} onChange={(e) => { const n = [...edit.segments!]; n[i] = { ...s, start: e.target.value }; setEdit({ ...edit, segments: n }); }} className="h-9 rounded-lg border border-line bg-surface px-2 text-[13px]" />
+                    <TimeInput value={s.start} onChange={(v) => { const n = [...edit.segments!]; n[i] = { ...s, start: v }; setEdit({ ...edit, segments: n }); }} />
                   </Field>
                   <Field label="End" className="flex-1">
-                    <input type="time" value={s.end} onChange={(e) => { const n = [...edit.segments!]; n[i] = { ...s, end: e.target.value }; setEdit({ ...edit, segments: n }); }} className="h-9 rounded-lg border border-line bg-surface px-2 text-[13px]" />
+                    <TimeInput value={s.end} onChange={(v) => { const n = [...edit.segments!]; n[i] = { ...s, end: v }; setEdit({ ...edit, segments: n }); }} />
                   </Field>
                   {(edit.segments?.length ?? 0) > 1 && (
                     <button aria-label="Remove part" onClick={() => setEdit({ ...edit, segments: edit.segments!.filter((_, j) => j !== i) })} className="press grid size-9 place-items-center rounded-lg text-text-3 hover:text-bad"><Trash2 size={14} /></button>
@@ -428,9 +426,7 @@ export function LeaveSection({ data, reload }: P) {
               <ColorPicker value={l.color} onChange={async (c) => { if (await update("leave_types", l.id, { color: c })) reload(); }} />
               <InlineText value={l.name} onSave={async (v) => { const ok = await update("leave_types", l.id, { name: v.trim() }); if (ok) reload(); return ok; }} className="w-44" />
               <InlineText value={l.code} onSave={async (v) => { const ok = await update("leave_types", l.id, { code: v.trim() }); if (ok) reload(); return ok; }} className="w-16 text-text-2" />
-              <select value={l.kind} onChange={async (e) => { if (await update("leave_types", l.id, { kind: e.target.value })) reload(); }} className="h-8 rounded-lg border border-line bg-surface-2 px-2 text-[12px]">
-                <option value="leave">Leave</option><option value="sick">Sick</option><option value="other">Other</option>
-              </select>
+              <Select size="sm" ariaLabel="Kind" value={l.kind} onChange={async (v) => { if (await update("leave_types", l.id, { kind: v })) reload(); }} options={[{ value: "leave", label: "Leave" }, { value: "sick", label: "Sick" }, { value: "other", label: "Other" }]} className="w-24" />
               <label className="flex items-center gap-1.5 text-[12px] text-text-2">Paid <Switch checked={l.paid} onChange={async (v) => { if (await update("leave_types", l.id, { paid: v })) reload(); }} /></label>
               <label className="flex items-center gap-1.5 text-[12px] text-text-2">Needs approval <Switch checked={l.requires_approval} onChange={async (v) => { if (await update("leave_types", l.id, { requires_approval: v })) reload(); }} /></label>
               <label className="ml-auto flex items-center gap-1.5 text-[12px] text-text-2">
