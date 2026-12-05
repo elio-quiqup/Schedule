@@ -588,7 +588,7 @@ export function PreferencesSection() {
     if (error) toast.error("Couldn't save", { description: error.message });
     else toast.success("Preference rules saved");
   }
-  // worked example: missed P1 shift + got P2 day off
+  // worked example: got 2nd-choice shift (missed 1st) + got 1st-choice day off
   const exShift = s.p1_miss_points * (s.shift_weight / 100);
   const exDay = -s.granted_relief_points * ((100 - s.shift_weight) / 100);
   const mode = (v: PrefSettings["shift_choice_mode"], on: (x: PrefSettings["shift_choice_mode"]) => void) => (
@@ -597,7 +597,7 @@ export function PreferencesSection() {
 
   return (
     <div className="grid gap-5">
-      <Card title="When agents can submit" description="Agents pick a 1st and 2nd choice for their shift and day off each week. Submissions open in Phase 2.">
+      <Card title="When agents can submit" description="Agents pick a 1st and 2nd choice for their shift and day off each week, on the Preferences page.">
         <div className="grid gap-5">
           <div className="grid grid-cols-2 gap-4">
             {num("opens_days_before", "Opens", "Days before the week starts")}
@@ -627,9 +627,9 @@ export function PreferencesSection() {
             <span className="text-[12px] text-text-2">Getting the shift they asked for: <b className="text-text">{s.shift_weight}%</b> · Getting the day off: <b className="text-text">{100 - s.shift_weight}%</b></span>
           </Field>
           <div className="grid grid-cols-3 gap-4">
-            {num("p1_miss_points", "1st choice missed", "Points added", 0.5)}
-            {num("p2_miss_points", "2nd choice missed too", "Extra points added", 0.5)}
-            {num("granted_relief_points", "Got their pick", "Points taken off", 0.5)}
+            {num("p1_miss_points", "Missed 1st choice", "Added when they get their 2nd", 0.5)}
+            {num("p2_miss_points", "Missed both", "Added on top when they get neither", 0.5)}
+            {num("granted_relief_points", "Got 1st choice", "Points taken off", 0.5)}
           </div>
           <div className="grid grid-cols-2 gap-4">
             {num("lookback_weeks", "Look back", "Weeks counted when ranking who's served first")}
@@ -638,7 +638,7 @@ export function PreferencesSection() {
           <div className="flex gap-3 rounded-xl bg-surface-2 p-4 text-[12px] leading-relaxed text-text-2">
             <Info size={15} className="mt-0.5 shrink-0 text-accent" />
             <div>
-              <b className="text-text">Example.</b> An agent misses their 1st-choice shift but gets their 2nd-choice day off. Shift: {s.p1_miss_points} × {s.shift_weight}% = <b className="text-text">+{exShift.toFixed(2)}</b>. Day off: −{s.granted_relief_points} × {100 - s.shift_weight}% = <b className="text-text">{exDay.toFixed(2)}</b>. Week score <b className="text-text">{(exShift + exDay).toFixed(2)}</b>. Their priority is the sum over the last {s.lookback_weeks} week{s.lookback_weeks === 1 ? "" : "s"}, and it never goes below zero.
+              <b className="text-text">Example.</b> An agent gets their 2nd-choice shift and their 1st-choice day off. Shift: {s.p1_miss_points} × {s.shift_weight}% = <b className="text-text">+{exShift.toFixed(2)}</b>. Day off: −{s.granted_relief_points} × {100 - s.shift_weight}% = <b className="text-text">{exDay.toFixed(2)}</b>. That week adds <b className="text-text">{(exShift + exDay) > 0 ? "+" : ""}{(exShift + exDay).toFixed(2)}</b> to their score. Getting neither choice adds {s.p1_miss_points} + {s.p2_miss_points} for that part. Scores are saved when a week is published.
             </div>
           </div>
         </div>

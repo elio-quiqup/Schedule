@@ -14,12 +14,12 @@ import { can, type Me, type Workspace } from "@/lib/types";
 const NAV = [
   { href: "/home", label: "Home", icon: Home },
   { href: "/schedule", label: "Schedule", icon: CalendarDays },
+  { href: "/preferences", label: "Preferences", icon: Sparkles },
   { href: "/keys", label: "Keys", icon: KeyRound },
   { href: "/people", label: "People", icon: Users },
 ];
 const SOON = [
-  { label: "Preferences", icon: Sparkles, phase: "Phase 2" },
-  { label: "Leave", icon: Plane, phase: "Phase 2" },
+  { label: "Leave", icon: Plane, phase: "Next" },
   { label: "Attendance", icon: Clock, phase: "Phase 3" },
 ];
 

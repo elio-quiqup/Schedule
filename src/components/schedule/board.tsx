@@ -9,7 +9,7 @@ import { toast } from "sonner";
 import {
   ChevronLeft, ChevronRight, Copy, Redo2, Undo2, Search, KeyRound, Home, Building2, Tag as TagIcon, CalendarOff,
   Plane, Thermometer, Hourglass, Eraser, ClipboardPaste, Pencil, StickyNote, AlertTriangle, Check, Clock3, MousePointer2,
-  ChevronDown, Send, Users, CalendarDays, LayoutList,
+  ChevronDown, Send, Users, CalendarDays, LayoutList, Sparkles,
 } from "lucide-react";
 import { useApp } from "@/components/app-context";
 import { Button, Modal, Skeleton } from "@/components/ui";
@@ -22,6 +22,7 @@ import { Cell } from "./cell";
 import { CellEditor, type EditorSave } from "./cell-editor";
 import { ShiftCounts } from "./shift-counts";
 import { DatePicker } from "@/components/pickers";
+import { DEFAULT_SETTINGS, smartAssign, type PrefSettings, type Preference, type SmartResult } from "@/lib/preferences";
 import {
   blankAssignment, cellKey, heldBy, keyFlags, overtimeMinutes, splitKey, staffingFor, toRow, workedMinutes,
 } from "./logic";
@@ -58,6 +59,7 @@ export function ScheduleBoard() {
   const [copyOpen, setCopyOpen] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [showCounts, setShowCounts] = useState(false);
+  const [smart, setSmart] = useState<{ plan: SmartResult | null; loading: boolean; prefs: number } | null>(null);
   const dragging = useRef(false);
   const clipboard = useRef<{ dr: number; dc: number; a: Assignment | null }[] | null>(null);
   const pendingWrites = useRef(0);
@@ -422,6 +424,38 @@ export function ScheduleBoard() {
     if (ok) toast.success(`Copied ${out.length} cells from last week`, { action: { label: "Undo", onClick: () => undo() } });
   }
 
+  async function openSmartAssign() {
+    if (!data) return;
+    setSmart({ plan: null, loading: true, prefs: 0 });
+    const sb = supabase();
+    const [p, sc, st] = await Promise.all([
+      sb.from("preferences").select("*").eq("week_start", weekStart).in("person_id", rows.map((r) => r.id)),
+      sb.rpc("agent_scores", { p_ws: workspace.id, p_before: weekStart }),
+      sb.from("preference_settings").select("*").eq("workspace_id", workspace.id).maybeSingle(),
+    ]);
+    if (p.error || sc.error) { toast.error("Couldn't load preferences", { description: (p.error ?? sc.error)?.message }); setSmart(null); return; }
+    const prefs = new Map(((p.data ?? []) as Preference[]).map((x) => [x.person_id, x]));
+    const scores = new Map(((sc.data ?? []) as { person_id: string; score: number }[]).map((x) => [x.person_id, Number(x.score)]));
+    const plan = smartAssign({
+      workspaceId: workspace.id, days, people: rows, cells, prefs, scores,
+      settings: (st.data as PrefSettings) ?? DEFAULT_SETTINGS(workspace.id), data,
+    });
+    setSmart({ plan, loading: false, prefs: prefs.size });
+  }
+
+  async function runSmartAssign() {
+    const plan = smart?.plan;
+    if (!plan) return;
+    setSmart(null);
+    if (!plan.changes.length) { toast("Nothing to fill", { description: "Every cell for the people in view already has something in it." }); return; }
+    const ok = await apply(plan.changes, { quiet: true });
+    if (ok) toast.success(`Smart assign filled ${plan.changes.length} cells`, {
+      description: `${plan.stats.shiftP1} got their 1st-choice shift, ${plan.stats.shiftP2} their 2nd. ${plan.stats.offP1} got their 1st-choice day off, ${plan.stats.offP2} their 2nd.`,
+      action: { label: "Undo", onClick: () => undo() },
+      duration: 8000,
+    });
+  }
+
   async function publish() {
     setPublishing(true);
     const { data: v, error } = await supabase().rpc("publish_week", { p_workspace: workspace.id, p_week_start: weekStart });
@@ -468,6 +502,7 @@ export function ScheduleBoard() {
                 <Button size="sm" variant="ghost" onClick={undo} disabled={!undoStack.length} aria-label="Undo" title="Undo (Ctrl+Z)"><Undo2 size={15} /></Button>
                 <Button size="sm" variant="ghost" onClick={redo} disabled={!redoStack.length} aria-label="Redo" title="Redo (Ctrl+Shift+Z)"><Redo2 size={15} /></Button>
                 <Button size="sm" onClick={() => setCopyOpen(true)}><Copy size={14} /> Copy last week</Button>
+                <Button size="sm" onClick={openSmartAssign}><Sparkles size={14} /> Smart assign</Button>
               </>
             )}
             {canPublish && (
@@ -823,6 +858,52 @@ export function ScheduleBoard() {
           workspaceId={workspace.id}
           count={editor && sel.has(cellKey(editor.personId, editor.date)) ? sel.size : 1}
         />
+
+        <Modal
+          open={!!smart}
+          onOpenChange={(o) => !o && setSmart(null)}
+          title="Smart assign"
+          description={`Fills the empty cells for the ${rows.length} people in view, using their preferences for this week. Highest score goes first. Cells that already have something stay as they are, and you can undo it.`}
+          footer={
+            <>
+              <Button variant="ghost" onClick={() => setSmart(null)}>Cancel</Button>
+              <Button variant="primary" loading={smart?.loading} disabled={!smart?.plan} onClick={runSmartAssign}>
+                <Sparkles size={14} /> {smart?.plan ? `Fill ${smart.plan.changes.length} cells` : "Fill cells"}
+              </Button>
+            </>
+          }
+        >
+          {smart?.plan && (
+            <div className="grid gap-3 text-[13px]">
+              <div className="grid grid-cols-3 gap-2">
+                {[
+                  { k: "Submitted", v: `${smart.prefs} / ${rows.length}` },
+                  { k: "1st-choice shift", v: smart.plan.stats.shiftP1 },
+                  { k: "1st-choice day off", v: smart.plan.stats.offP1 },
+                ].map((x) => (
+                  <div key={x.k} className="rounded-xl bg-surface-2 px-3 py-2">
+                    <div className="text-[11px] text-text-3">{x.k}</div>
+                    <div className="text-[18px] font-semibold tabular-nums">{x.v}</div>
+                  </div>
+                ))}
+              </div>
+              <div>
+                <div className="mb-1 text-[11px] font-medium text-text-3">Served first</div>
+                <div className="max-h-40 overflow-y-auto rounded-xl border border-line">
+                  {smart.plan.order.slice(0, 20).map(({ person, score }, i) => (
+                    <div key={person.id} className="flex items-center gap-2 border-b border-line px-3 py-1.5 last:border-b-0">
+                      <span className="w-5 text-[11px] tabular-nums text-text-3">{i + 1}</span>
+                      <span className="size-2 rounded-full" style={{ background: person.color }} />
+                      <span className="truncate">{person.display_name}</span>
+                      <span className="ml-auto text-[12px] tabular-nums text-text-2">{score > 0 ? "+" : ""}{+score.toFixed(2)}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              {smart.prefs === 0 && <p className="rounded-xl bg-warn/10 px-3 py-2 text-[12px] text-warn">No one has submitted preferences for this week yet. Smart assign will still fill the gaps using staffing needs.</p>}
+            </div>
+          )}
+        </Modal>
 
         <Modal
           open={copyOpen}

@@ -22,7 +22,13 @@ There are two orgs: **Quiqup (Test)**, seeded with the CS Beirut team for trying
 - **Settings**: organization, workspaces, teams, roles and permissions, positions, shift categories and shifts, tags, keys, team shifts, staffing (min/max), coverage (max off), leave types, preference and scoring rules.
 - **Access rules** are enforced in the database (row-level security). Agents only see published weeks and public notes.
 
-Coming next: preferences (P1/P2) and the scoring engine with smart assign (Phase 2), then attendance and reports (Phase 3).
+## What's in Phase 2
+
+- **Preferences**: each week agents pick a 1st and 2nd choice shift and day off, plus where they'd like to work, inside the window set in Settings. Planners see everyone's picks, ordered by who is served first, and how each person does in the current draft.
+- **Scoring**: when a week is published, each person's picks are compared with the schedule and points are saved. Getting the 1st choice takes points off; getting the 2nd or neither adds points. Every number is set in Settings → Preferences and scoring.
+- **Smart assign**: on the schedule, fills the empty cells for the people in view: highest score first, 1st choice, then 2nd, within staffing and max-off limits. It can be undone.
+
+Coming next: leave requests, then attendance and reports (Phase 3).
 
 ## Run locally
 
