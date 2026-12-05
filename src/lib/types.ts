@@ -19,7 +19,7 @@ export type ShiftTemplate = {
 export type Tag = { id: string; workspace_id: string; name: string; description: string | null; color: string; sort: number; archived: boolean };
 export type OfficeKey = { id: string; workspace_id: string; name: string; description: string | null; color: string; sort: number; archived: boolean };
 export type KeyHolding = { id: string; key_id: string; person_id: string; since: string; until: string | null };
-export type KeyLog = { id: string; key_id: string; person_id: string | null; actor_id: string | null; action: string; shift_date: string | null; note: string | null; at: string };
+export type KeyLog = { id: string; key_id: string; person_id: string | null; actor_id: string | null; action: string; from_person_id?: string | null; shift_date: string | null; note: string | null; at: string };
 export type LeaveType = { id: string; org_id: string; name: string; code: string; kind: "leave" | "sick" | "other"; color: string; paid: boolean; requires_approval: boolean; yearly_allowance: number | null; sort: number; archived: boolean };
 export type Assignment = {
   id?: string; workspace_id: string; person_id: string; date: string; kind: Kind;
@@ -41,6 +41,7 @@ export const PERMISSIONS: { key: string; label: string; hint: string }[] = [
   { key: "people.manage", label: "Manage people", hint: "Add people, change team, role or position" },
   { key: "schedule.edit", label: "Edit schedule", hint: "Change draft cells" },
   { key: "schedule.publish", label: "Publish schedule", hint: "Make a week visible to agents" },
+  { key: "schedule.counts", label: "See shift counts", hint: "Shift counts table and per-team “on shift” totals" },
   { key: "notes.private", label: "Private notes", hint: "Read and write planner-only notes" },
   { key: "keys.manage", label: "Manage keys", hint: "Assign keys to anyone" },
   { key: "leave.approve", label: "Approve leave", hint: "Approve or reject requests" },

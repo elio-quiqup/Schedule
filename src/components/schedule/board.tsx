@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import * as CM from "@radix-ui/react-context-menu";
 import * as Tooltip from "@radix-ui/react-tooltip";
 import * as Dropdown from "@radix-ui/react-dropdown-menu";
@@ -9,7 +9,7 @@ import { toast } from "sonner";
 import {
   ChevronLeft, ChevronRight, Copy, Redo2, Undo2, Search, KeyRound, Home, Building2, Tag as TagIcon, CalendarOff,
   Plane, Thermometer, Hourglass, Eraser, ClipboardPaste, Pencil, StickyNote, AlertTriangle, Check, Clock3, MousePointer2,
-  ChevronDown, Send, Users, CalendarDays, LayoutList, Sparkles,
+  ChevronDown, Send, Users, CalendarDays, LayoutList, Sparkles, SlidersHorizontal,
 } from "lucide-react";
 import { useApp } from "@/components/app-context";
 import { Button, Modal, Skeleton } from "@/components/ui";
@@ -21,6 +21,8 @@ import { cn } from "@/lib/cn";
 import { Cell } from "./cell";
 import { CellEditor, type EditorSave } from "./cell-editor";
 import { ShiftCounts } from "./shift-counts";
+import { StaffingDialog } from "./staffing-dialog";
+import { applyWeekOverrides, NO_OVERRIDES, type WeekOverrides, type WeekCoverage, type WeekStaffing } from "@/lib/week-staffing";
 import { DatePicker } from "@/components/pickers";
 import { DEFAULT_SETTINGS, smartAssign, type PrefSettings, type Preference, type SmartResult } from "@/lib/preferences";
 import {
@@ -36,6 +38,8 @@ export function ScheduleBoard() {
   const { me, workspace } = useApp();
   const editable = can(me, "schedule.edit");
   const canPublish = can(me, "schedule.publish");
+  // Staffing numbers are for planners; agents don't get the counts table or the per-team totals.
+  const canCounts = can(me, "schedule.counts");
   const canPrivate = can(me, "notes.private");
   const { data } = useWorkspaceData(workspace.id);
   const router = useRouter();
@@ -44,6 +48,13 @@ export function ScheduleBoard() {
   const [team, setTeam] = useState<string>("all");
   const [query, setQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
+  // Top-bar search links here with ?q=<name> to filter the board to that person.
+  const params = useSearchParams();
+  const qParam = params.get("q");
+  useEffect(() => {
+    if (qParam == null) return;
+    setQuery(qParam); setSearchOpen(true); setTeam("all");
+  }, [qParam]);
   const [cells, setCells] = useState<Map<string, Assignment>>(new Map());
   const [notes, setNotes] = useState<NoteMap>(new Map());
   const [week, setWeek] = useState<Week | null>(null);
@@ -60,6 +71,11 @@ export function ScheduleBoard() {
   const [publishing, setPublishing] = useState(false);
   const [showCounts, setShowCounts] = useState(false);
   const [smart, setSmart] = useState<{ plan: SmartResult | null; loading: boolean; prefs: number } | null>(null);
+  // This week's staffing/coverage overrides (team defaults apply where there are none).
+  const [overrides, setOverrides] = useState<WeekOverrides>(NO_OVERRIDES);
+  const [staffingOpen, setStaffingOpen] = useState(false);
+  const effData = useMemo(() => (data ? applyWeekOverrides(data, overrides) : null), [data, overrides]);
+  const customStaffing = overrides.staffing.length + overrides.coverage.length > 0;
   const dragging = useRef(false);
   const clipboard = useRef<{ dr: number; dc: number; a: Assignment | null }[] | null>(null);
   const pendingWrites = useRef(0);
@@ -101,6 +117,13 @@ export function ScheduleBoard() {
     const from = days[0], to = days[6];
     const { data: w } = await sb.from("schedule_weeks").select("*").eq("workspace_id", workspace.id).eq("week_start", from).maybeSingle();
     setWeek(w as Week | null);
+    if (canCounts) {
+      const [os, oc] = await Promise.all([
+        sb.from("week_staffing").select("*").eq("workspace_id", workspace.id).eq("week_start", from),
+        sb.from("week_coverage").select("*").eq("workspace_id", workspace.id).eq("week_start", from),
+      ]);
+      setOverrides({ staffing: (os.data ?? []) as WeekStaffing[], coverage: (oc.data ?? []) as WeekCoverage[] });
+    } else setOverrides(NO_OVERRIDES);
     const next = new Map<string, Assignment>();
     const nextNotes: NoteMap = new Map();
     if (editable) {
@@ -125,7 +148,7 @@ export function ScheduleBoard() {
     setCells(next);
     setNotes(nextNotes);
     setLoading(false);
-  }, [days, workspace.id, editable]);
+  }, [days, workspace.id, editable, canCounts]);
 
   useEffect(() => { setLoading(true); setSel(new Set()); setActive(null); loadWeek(); }, [loadWeek]);
 
@@ -368,6 +391,24 @@ export function ScheduleBoard() {
     window.addEventListener("mouseup", up);
     return () => window.removeEventListener("mouseup", up);
   }, []);
+  // Clicking empty space outside the grid clears the selection. Not cleared by:
+  // drags that started in the grid, right-clicks, any control (buttons, inputs, menus,
+  // pickers, toolbar), anything inside a popover/menu/dialog portal, or while a dialog is open.
+  const hasSel = sel.size > 0;
+  useEffect(() => {
+    if (!hasSel) return;
+    const KEEP = "button,a,input,textarea,select,label,[role=button],[role=menuitem],[role=option],[role=combobox],[role=dialog],[role=menu],[role=listbox],[contenteditable=true],[data-radix-popper-content-wrapper],[data-sonner-toaster],[data-keep-selection]";
+    const down = (e: PointerEvent) => {
+      if (e.button !== 0 || dragging.current) return;
+      const t = e.target as Element | null;
+      if (!t || !t.isConnected || gridRef.current?.contains(t) || t.closest(KEEP)) return;
+      if (document.querySelector("[role=dialog][data-state=open],[role=alertdialog][data-state=open],[role=menu][data-state=open]")) return;
+      setSel(new Set()); setActive(null);
+    };
+    document.addEventListener("pointerdown", down);
+    return () => document.removeEventListener("pointerdown", down);
+  }, [hasSel]);
+
   function onCellContext(r: number, c: number) {
     const k = keyAt({ r, c })!;
     if (!sel.has(k)) { setSel(new Set([k])); setAnchor({ r, c }); }
@@ -438,7 +479,7 @@ export function ScheduleBoard() {
     const scores = new Map(((sc.data ?? []) as { person_id: string; score: number }[]).map((x) => [x.person_id, Number(x.score)]));
     const plan = smartAssign({
       workspaceId: workspace.id, days, people: rows, cells, prefs, scores,
-      settings: (st.data as PrefSettings) ?? DEFAULT_SETTINGS(workspace.id), data,
+      settings: (st.data as PrefSettings) ?? DEFAULT_SETTINGS(workspace.id), data: effData ?? data,
     });
     setSmart({ plan, loading: false, prefs: prefs.size });
   }
@@ -496,6 +537,15 @@ export function ScheduleBoard() {
           >
             {status}
           </span>
+          {canCounts && customStaffing && (
+            <button
+              onClick={() => editable && setStaffingOpen(true)}
+              title="This week uses custom staffing or coverage numbers instead of the team defaults"
+              className="press flex items-center gap-1 rounded-md bg-accent/12 px-1.5 py-0.5 text-[11px] font-medium text-accent"
+            >
+              <SlidersHorizontal size={11} /> Custom staffing
+            </button>
+          )}
           <div className="ml-auto flex items-center gap-2">
             {editable && (
               <>
@@ -548,11 +598,11 @@ export function ScheduleBoard() {
             <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find a teammate…" className="h-full min-w-0 flex-1 bg-transparent pr-3 text-[13px] outline-none placeholder:text-text-3" onBlur={() => !query && setSearchOpen(false)} autoFocus={searchOpen} />
           </div>
           {editable && selCount > 0 && (
-            <span className="anim-rise flex items-center gap-1.5 rounded-full bg-accent/12 px-2.5 py-1 text-[12px] font-medium text-accent">
+            <span data-keep-selection className="anim-rise flex items-center gap-1.5 rounded-full bg-accent/12 px-2.5 py-1 text-[12px] font-medium text-accent">
               <MousePointer2 size={12} /> {selCount} selected · right-click for actions
             </span>
           )}
-          <Button
+          {canCounts && <Button
             size="sm"
             variant="secondary"
             aria-pressed={showCounts}
@@ -563,7 +613,13 @@ export function ScheduleBoard() {
             className={cn(showCounts && "border-accent/50 text-accent")}
           >
             <LayoutList size={14} /> Shift counts
-          </Button>
+          </Button>}
+          {editable && (
+            <Button size="sm" variant="secondary" onClick={() => setStaffingOpen(true)} className={cn(customStaffing && "border-accent/50 text-accent")}>
+              <SlidersHorizontal size={14} /> Staffing
+              {customStaffing && <span className="ml-0.5 rounded bg-accent/15 px-1 text-[10px] font-semibold">This week</span>}
+            </Button>
+          )}
           <div className="ml-auto flex items-center gap-1.5">
             <Button size="sm" variant="secondary" aria-label="Previous week" onClick={() => setWeekStart(iso(addDays(parseISO(weekStart), -7)))}><ChevronLeft size={15} /></Button>
             <Button size="sm" variant="secondary" onClick={() => setWeekStart(iso(weekStartOf(new Date())))}>Today</Button>
@@ -594,10 +650,10 @@ export function ScheduleBoard() {
               className="mt-4 select-none overflow-hidden rounded-2xl border border-line bg-surface outline-none"
             >
               {/* Day headers */}
-              <div className="sticky top-7 z-20 grid grid-cols-[220px_repeat(7,minmax(120px,1fr))_96px] border-b border-line bg-surface/95 backdrop-blur">
+              <div className="sticky top-0 z-20 grid grid-cols-[220px_repeat(7,minmax(120px,1fr))_96px] border-b border-line bg-surface/95 backdrop-blur">
                 <div className="flex items-end px-4 py-3 text-[12px] text-text-3">{rows.length} people</div>
                 {days.map((d) => {
-                  const st = staffingFor(d, cells, rows, data, teamIdsInView);
+                  const st = staffingFor(d, cells, rows, effData ?? data, teamIdsInView);
                   const flags = keyFlags(d, cells, rows, maps.templates, data.keys);
                   const isToday = d === today;
                   return (
@@ -668,6 +724,7 @@ export function ScheduleBoard() {
                         {g.team.name} · {g.people.length}
                       </div>
                       {days.map((d) => {
+                        if (!canCounts) return <div key={d} className={cn("border-l border-line", d === today && "bg-accent/[0.04]")} />;
                         const on = g.people.filter((p) => cells.get(cellKey(p.id, d))?.kind === "shift").length;
                         return (
                           <div key={d} className={cn("flex items-center border-l border-line px-3", d === today && "bg-accent/[0.04]")}>
@@ -830,7 +887,7 @@ export function ScheduleBoard() {
           </p>
         )}
 
-        {showCounts && (
+        {canCounts && showCounts && (
           <div id="shift-counts" className="scroll-mt-4">
             <ShiftCounts
               days={days}
@@ -900,10 +957,24 @@ export function ScheduleBoard() {
                   ))}
                 </div>
               </div>
+              {customStaffing && <p className="flex items-center gap-1.5 rounded-xl bg-accent/10 px-3 py-2 text-[12px] text-accent"><SlidersHorizontal size={12} /> Using this week&apos;s custom staffing and coverage, not the team defaults.</p>}
               {smart.prefs === 0 && <p className="rounded-xl bg-warn/10 px-3 py-2 text-[12px] text-warn">No one has submitted preferences for this week yet. Smart assign will still fill the gaps using staffing needs.</p>}
             </div>
           )}
         </Modal>
+
+        {editable && (
+          <StaffingDialog
+            open={staffingOpen}
+            onOpenChange={setStaffingOpen}
+            weekStart={weekStart}
+            days={days}
+            data={data}
+            overrides={overrides}
+            initialTeam={team}
+            onSaved={loadWeek}
+          />
+        )}
 
         <Modal
           open={copyOpen}

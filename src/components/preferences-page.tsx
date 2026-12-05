@@ -15,6 +15,7 @@ import { useWorkspaceData, type WorkspaceData } from "@/lib/use-workspace-data";
 import { can, type Person } from "@/lib/types";
 import { iso, weekStartOf, fmtSeg } from "@/lib/time";
 import { cn } from "@/lib/cn";
+import { Pagination, pageRange } from "./pagination";
 import {
   DEFAULT_SETTINGS, OUTCOME_LABEL, OUTCOME_TONE, WEEK_ORDER, WEEKDAY_SHORT, allowedTemplates, prefWindow, validatePref,
   type Outcome, type OutcomeRow, type PrefSettings, type Preference, type ResultRow,
@@ -69,7 +70,6 @@ function MyView({ data, settings }: { data: WorkspaceData; settings: PrefSetting
   const [saved, setSaved] = useState<Preference | null>(null);
   const [saving, setSaving] = useState(false);
   const [score, setScore] = useState<number | null>(null);
-  const [history, setHistory] = useState<ResultRow[] | null>(null);
   const win = prefWindow(week, settings);
   const locked = win.state !== "open";
 
@@ -89,12 +89,6 @@ function MyView({ data, settings }: { data: WorkspaceData; settings: PrefSetting
     supabase().rpc("agent_scores", { p_ws: workspace.id, p_before: week }).then(({ data: rows }: { data: { person_id: string; score: number }[] | null }) =>
       setScore(Number(rows?.find((r) => r.person_id === me.id)?.score ?? 0)));
   }, [workspace.id, me.id, week]);
-
-  useEffect(() => {
-    const sb = supabase();
-    sb.from("preference_results").select("*").eq("person_id", me.id).order("week_start", { ascending: false }).limit(8)
-      .then(({ data: rows }: { data: unknown }) => setHistory((rows as ResultRow[]) ?? []));
-  }, [workspace.id, me.id]);
 
   const templates = allowedTemplates(me, data);
   const dirty = JSON.stringify(pref && strip(pref)) !== JSON.stringify(strip(saved ?? blankPref(me.id, week)));
@@ -152,13 +146,7 @@ function MyView({ data, settings }: { data: WorkspaceData; settings: PrefSetting
           </div>
         </Card>
         <Card title="Past weeks">
-          {history === null ? <Skeleton className="h-24" /> : history.length === 0 ? (
-            <p className="text-[13px] text-text-3">No scored weeks yet. Your first one appears after a week you submitted for is published.</p>
-          ) : (
-            <div className="grid gap-1">
-              {history.map((h) => <HistoryLine key={h.week_start} h={h} />)}
-            </div>
-          )}
+          <ScoreHistory personId={me.id} pageSize={8} empty="No scored weeks yet. Your first one appears after a week you submitted for is published." />
         </Card>
       </div>
     </div>
@@ -416,19 +404,36 @@ function EditSheet({ person, week, data, settings, current, onClose, onSaved }: 
 }
 
 function HistorySheet({ person, onClose }: { person: Person | null; onClose: () => void }) {
-  const [rows, setRows] = useState<ResultRow[] | null>(null);
-  useEffect(() => {
-    if (!person) return;
-    setRows(null);
-    supabase().from("preference_results").select("*").eq("person_id", person.id).order("week_start", { ascending: false }).limit(12)
-      .then(({ data }: { data: unknown }) => setRows((data as ResultRow[]) ?? []));
-  }, [person]);
   return (
     <Sheet open={!!person} onOpenChange={(o) => !o && onClose()} title={person ? `${person.display_name} · score history` : ""} subtitle="Each published week they submitted for. Weeks marked “not counted” had too few working days.">
-      {rows === null ? <Skeleton className="h-40" /> : rows.length === 0 ? <p className="text-[13px] text-text-3">No scored weeks yet.</p> : (
-        <div className="grid gap-1">{rows.map((h) => <HistoryLine key={h.week_start} h={h} />)}</div>
-      )}
+      {person && <ScoreHistory key={person.id} personId={person.id} pageSize={12} empty="No scored weeks yet." />}
     </Sheet>
+  );
+}
+
+/** Scored weeks for one person, newest first, paged on the server. */
+function ScoreHistory({ personId, pageSize, empty }: { personId: string; pageSize: number; empty: string }) {
+  const [rows, setRows] = useState<ResultRow[] | null>(null);
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  useEffect(() => {
+    let live = true;
+    const { from, to } = pageRange(page, pageSize);
+    supabase().from("preference_results").select("*", { count: "exact" }).eq("person_id", personId)
+      .order("week_start", { ascending: false }).range(from, to)
+      .then(({ data, count }: { data: unknown; count: number | null }) => {
+        if (!live) return;
+        setRows((data as ResultRow[]) ?? []); setTotal(count ?? 0);
+      });
+    return () => { live = false; };
+  }, [personId, page, pageSize]);
+  if (rows === null) return <Skeleton className="h-24" />;
+  if (total === 0) return <p className="text-[13px] text-text-3">{empty}</p>;
+  return (
+    <>
+      <div className="grid gap-1">{rows.map((h) => <HistoryLine key={h.week_start} h={h} />)}</div>
+      {total > pageSize && <Pagination page={page} pageSize={pageSize} total={total} onPage={setPage} label="weeks" />}
+    </>
   );
 }
 

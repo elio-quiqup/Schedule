@@ -4,9 +4,9 @@ import * as CM from "@radix-ui/react-context-menu";
 import * as Dropdown from "@radix-ui/react-dropdown-menu";
 import { addDays, format, formatDistanceToNow, parseISO } from "date-fns";
 import { toast } from "sonner";
-import { KeyRound, UserPlus, LogOut, Hand, History, AlertTriangle, CheckCircle2, Settings2, X, ChevronLeft, ChevronRight, Minus } from "lucide-react";
+import { KeyRound, UserPlus, LogOut, Hand, History, AlertTriangle, CheckCircle2, Settings2, X, ArrowRightLeft, ChevronLeft, ChevronRight, Minus } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useApp } from "./app-context";
 import { Button, Card, Empty, Skeleton } from "./ui";
 import { supabase } from "@/lib/supabase/client";
@@ -15,6 +15,7 @@ import { can, type Assignment, type KeyLog } from "@/lib/types";
 import { iso, weekDays, weekStartOf } from "@/lib/time";
 import { alpha, cellKey, keyFlags } from "./schedule/logic";
 import { cn } from "@/lib/cn";
+import { DEFAULT_PAGE_SIZE, Pagination, pageRange } from "./pagination";
 import { Select } from "./pickers";
 
 const ACTION_TEXT: Record<string, string> = {
@@ -22,6 +23,7 @@ const ACTION_TEXT: Record<string, string> = {
   released: "gave back",
   assigned: "was given",
   unassigned: "was removed from",
+  taken: "took",
   shift_assigned: "carries on shift",
   shift_unassigned: "no longer carries on shift",
 };
@@ -38,14 +40,36 @@ export function KeysPage() {
   const [wk, setWk] = useState(() => iso(weekStartOf(new Date())));
   const days = useMemo(() => weekDays(wk), [wk]);
 
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
+  const [total, setTotal] = useState(0);
+  // Top-bar search links here with ?key=<id> to show that key's log.
+  const keyParam = useSearchParams().get("key");
+  useEffect(() => { if (keyParam) { setFilterKey(keyParam); setPage(1); } }, [keyParam]);
+  const keyIdList = useMemo(() => (data?.keys ?? []).map((k) => k.id).join(","), [data?.keys]);
+
+  // Server-side paging: the key filter is applied in the query, so counts and pages stay right.
   const loadLogs = useCallback(async () => {
-    if (!data) return;
-    const ids = data.keys.map((k) => k.id);
-    if (!ids.length) { setLogs([]); return; }
-    const { data: rows } = await supabase().from("key_logs").select("*").in("key_id", ids).order("at", { ascending: false }).limit(200);
+    const ids = keyIdList ? keyIdList.split(",") : [];
+    if (!ids.length) { setLogs([]); setTotal(0); return; }
+    const { from, to } = pageRange(page, pageSize);
+    const { data: rows, count } = await supabase().from("key_logs").select("*", { count: "exact" })
+      .in("key_id", filterKey === "all" ? ids : [filterKey])
+      .order("at", { ascending: false }).order("id", { ascending: false })
+      .range(from, to);
     setLogs((rows ?? []) as KeyLog[]);
-  }, [data]);
+    setTotal(count ?? 0);
+  }, [keyIdList, filterKey, page, pageSize]);
   useEffect(() => { loadLogs(); }, [loadLogs]);
+
+  // Someone else moved a key: refresh holders and the log.
+  useEffect(() => {
+    const sb = supabase();
+    const ch = sb.channel(`keys-${workspace.id}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "key_holdings" }, () => { reload(); loadLogs(); })
+      .subscribe();
+    return () => { sb.removeChannel(ch); };
+  }, [workspace.id, reload, loadLogs]);
 
   useEffect(() => {
     if (!can(me, "schedule.edit")) return;
@@ -58,25 +82,38 @@ export function KeysPage() {
   const person = (id: string | null) => data.people.find((p) => p.id === id);
   const keys = data.keys.filter((k) => !k.archived);
 
-  async function claim(keyId: string, personId: string, action: "claimed" | "assigned") {
-    setBusy(keyId + personId);
-    const sb = supabase();
-    const { error } = await sb.from("key_holdings").insert({ key_id: keyId, person_id: personId });
-    if (!error) await sb.from("key_logs").insert({ key_id: keyId, person_id: personId, actor_id: me.id, action });
+  const holderOf = (keyId: string) => data.holdings.find((h) => h.key_id === keyId) ?? null;
+
+  // Every change of hands goes through key_move(): one transaction, first one wins.
+  // `to` = new holder (null = hand back). We pass the holder we can see; if the key
+  // moved in the meantime the server refuses and tells us who has it now.
+  async function move(keyId: string, to: string | null) {
+    const seen = holderOf(keyId)?.person_id ?? null;
+    setBusy(keyId);
+    const { data: res, error } = await supabase().rpc("key_move", { p_key: keyId, p_to: to, p_expected: seen });
     setBusy(null);
-    if (error) { toast.error("Couldn't update the key", { description: error.message }); return; }
-    toast.success(action === "claimed" ? "You now hold this key" : `Key given to ${person(personId)?.display_name}`);
     reload(); loadLogs();
-  }
-  async function release(holdingId: string, keyId: string, personId: string) {
-    setBusy(holdingId);
-    const sb = supabase();
-    const { error } = await sb.from("key_holdings").update({ until: new Date().toISOString() }).eq("id", holdingId);
-    if (!error) await sb.from("key_logs").insert({ key_id: keyId, person_id: personId, actor_id: me.id, action: personId === me.id ? "released" : "unassigned" });
-    setBusy(null);
     if (error) { toast.error("Couldn't update the key", { description: error.message }); return; }
-    toast.success(personId === me.id ? "Key given back" : "Key removed");
-    reload(); loadLogs();
+    const r = res as { ok: boolean; action?: string; holder_id?: string | null; holder_name?: string | null; since?: string | null };
+    if (!r.ok) {
+      const when = r.since ? formatDistanceToNow(parseISO(r.since), { addSuffix: true }) : "a moment ago";
+      toast.warning(
+        r.holder_id === me.id ? `You already hold this key (since ${when})`
+          : r.holder_id ? `${r.holder_name ?? "Someone"} took it ${when}`
+          : "It was handed back a moment ago",
+        { description: "Your view has been refreshed. Try again if you still need it." },
+      );
+      return;
+    }
+    const name = to ? person(to)?.display_name : null;
+    const msg: Record<string, string> = {
+      claimed: "You now hold this key",
+      taken: to === me.id ? "You took the key" : `Key moved to ${name}`,
+      assigned: `Key given to ${name}`,
+      released: "Key given back",
+      unassigned: "Key removed",
+    };
+    if (r.action && msg[r.action]) toast.success(msg[r.action]);
   }
 
   const people = data.people.filter((p) => p.active && p.workspace_id === workspace.id);
@@ -86,7 +123,6 @@ export function KeysPage() {
     flags: keyFlags(d, week, people, templates, data.keys),
     needed: people.some((p) => { const a = week.get(cellKey(p.id, d)); return a?.kind === "shift" && !!a.shift_template_id && !!templates.get(a.shift_template_id)?.requires_key; }),
   }));
-  const shownLogs = (logs ?? []).filter((l) => filterKey === "all" || l.key_id === filterKey);
 
   return (
     <div className="px-6 pb-12 pt-5">
@@ -103,8 +139,14 @@ export function KeysPage() {
       ) : (
         <div className="mt-6 grid gap-3 md:grid-cols-2">
           {keys.map((k, i) => {
-            const holders = data.holdings.filter((h) => h.key_id === k.id);
-            const mine = holders.find((h) => h.person_id === me.id);
+            const holding = holderOf(k.id);
+            const holder = holding ? person(holding.person_id) : undefined;
+            const mine = holding?.person_id === me.id;
+            const primary = mine
+              ? <Button size="sm" variant="ghost" loading={busy === k.id} onClick={() => move(k.id, null)}><LogOut size={13} /> Give back</Button>
+              : holding
+                ? <Button size="sm" loading={busy === k.id} onClick={() => move(k.id, me.id)} title={`${holder?.display_name ?? "Someone"} has it now. Taking it moves it to you and logs the hand-over.`}><ArrowRightLeft size={13} /> Take key</Button>
+                : <Button size="sm" loading={busy === k.id} onClick={() => move(k.id, me.id)}><Hand size={13} /> I have this key</Button>;
             return (
               <CM.Root key={k.id}>
                 <CM.Trigger asChild>
@@ -117,37 +159,32 @@ export function KeysPage() {
                         <div className="text-[15px] font-semibold">{k.name}</div>
                         <div className="text-[12px] text-text-3">{k.description || "No description"}</div>
                       </div>
-                      {mine ? (
-                        <Button size="sm" variant="ghost" loading={busy === mine.id} onClick={() => release(mine.id, k.id, me.id)}><LogOut size={13} /> Give back</Button>
-                      ) : (
-                        <Button size="sm" loading={busy === k.id + me.id} onClick={() => claim(k.id, me.id, "claimed")}><Hand size={13} /> I have this key</Button>
-                      )}
+                      {primary}
                     </div>
                     <div className="mt-4 flex flex-wrap items-center gap-1.5">
-                      {holders.length === 0 && <span className="text-[12px] text-text-3">Nobody has claimed this key.</span>}
-                      {holders.map((h) => {
-                        const p = person(h.person_id);
-                        return (
-                          <span key={h.id} className="group flex h-7 items-center gap-1.5 rounded-full bg-surface-2 pl-1 pr-2 text-[12px]" title={`Since ${format(parseISO(h.since), "d MMM yyyy")}`}>
-                            <span className="grid size-5 place-items-center rounded-full text-[10px] font-semibold text-black/75" style={{ background: p?.color }}>{p?.display_name[0]}</span>
-                            {p?.display_name}
-                            {manage && h.person_id !== me.id && (
-                              <button aria-label={`Remove ${p?.display_name}`} onClick={() => release(h.id, k.id, h.person_id)} className="text-text-3 opacity-0 transition-opacity group-hover:opacity-100 hover:text-bad">
-                                <X size={12} />
-                              </button>
-                            )}
-                          </span>
-                        );
-                      })}
+                      {!holding ? (
+                        <span className="text-[12px] text-text-3">Nobody holds this key.</span>
+                      ) : (
+                        <span className="group flex h-7 items-center gap-1.5 rounded-full bg-surface-2 pl-1 pr-2 text-[12px]" title={`Since ${format(parseISO(holding.since), "d MMM yyyy, HH:mm")}`}>
+                          <span className="grid size-5 place-items-center rounded-full text-[10px] font-semibold text-black/75" style={{ background: holder?.color }}>{holder?.display_name[0]}</span>
+                          {holder?.display_name ?? "Someone"}{mine && <span className="text-text-3">(you)</span>}
+                          <span className="text-text-3">· {formatDistanceToNow(parseISO(holding.since), { addSuffix: true })}</span>
+                          {manage && !mine && (
+                            <button aria-label={`Remove ${holder?.display_name}`} onClick={() => move(k.id, null)} className="text-text-3 opacity-0 transition-opacity group-hover:opacity-100 hover:text-bad">
+                              <X size={12} />
+                            </button>
+                          )}
+                        </span>
+                      )}
                       {manage && (
                         <Dropdown.Root>
                           <Dropdown.Trigger asChild>
-                            <button className="press flex h-7 items-center gap-1 rounded-full border border-dashed border-line-strong px-2.5 text-[12px] text-text-2 hover:text-text"><UserPlus size={12} /> Give key</button>
+                            <button className="press flex h-7 items-center gap-1 rounded-full border border-dashed border-line-strong px-2.5 text-[12px] text-text-2 hover:text-text"><UserPlus size={12} /> {holding ? "Move to…" : "Give key"}</button>
                           </Dropdown.Trigger>
                           <Dropdown.Portal>
                             <Dropdown.Content className="menu-panel anim-pop max-h-72 overflow-y-auto" sideOffset={6}>
-                              {people.filter((p) => !holders.some((h) => h.person_id === p.id)).map((p) => (
-                                <Dropdown.Item key={p.id} className="menu-item" onSelect={() => claim(k.id, p.id, "assigned")}>{p.full_name}</Dropdown.Item>
+                              {people.filter((p) => p.id !== holding?.person_id).map((p) => (
+                                <Dropdown.Item key={p.id} className="menu-item" onSelect={() => move(k.id, p.id)}>{p.full_name}</Dropdown.Item>
                               ))}
                             </Dropdown.Content>
                           </Dropdown.Portal>
@@ -160,9 +197,11 @@ export function KeysPage() {
                   <CM.Content className="menu-panel anim-pop">
                     <div className="menu-label">{k.name}</div>
                     {mine
-                      ? <CM.Item className="menu-item" onSelect={() => release(mine.id, k.id, me.id)}><LogOut size={14} /> Give back</CM.Item>
-                      : <CM.Item className="menu-item" onSelect={() => claim(k.id, me.id, "claimed")}><Hand size={14} /> I have this key</CM.Item>}
-                    <CM.Item className="menu-item" onSelect={() => setFilterKey(k.id)}><History size={14} /> Show this key&apos;s log</CM.Item>
+                      ? <CM.Item className="menu-item" onSelect={() => move(k.id, null)}><LogOut size={14} /> Give back</CM.Item>
+                      : holding
+                        ? <CM.Item className="menu-item" onSelect={() => move(k.id, me.id)}><ArrowRightLeft size={14} /> Take key from {holder?.display_name ?? "holder"}</CM.Item>
+                        : <CM.Item className="menu-item" onSelect={() => move(k.id, me.id)}><Hand size={14} /> I have this key</CM.Item>}
+                    <CM.Item className="menu-item" onSelect={() => { setFilterKey(k.id); setPage(1); }}><History size={14} /> Show this key&apos;s log</CM.Item>
                     {can(me, "settings.manage") && <CM.Item className="menu-item" onSelect={() => router.push("/settings?tab=keys")}><Settings2 size={14} /> Edit key</CM.Item>}
                   </CM.Content>
                 </CM.Portal>
@@ -204,16 +243,16 @@ export function KeysPage() {
         title="Key log"
         description="Every claim, hand-back and shift assignment."
         actions={
-          <Select size="sm" ariaLabel="Filter by key" value={filterKey} onChange={setFilterKey} options={[{ value: "all", label: "All keys" }, ...data.keys.map((k) => ({ value: k.id, label: k.name, color: k.color }))]} className="w-36" />
+          <Select size="sm" ariaLabel="Filter by key" value={filterKey} onChange={(v) => { setFilterKey(v); setPage(1); }} options={[{ value: "all", label: "All keys" }, ...data.keys.map((k) => ({ value: k.id, label: k.name, color: k.color }))]} className="w-36" />
         }
       >
         {logs === null ? (
           <Skeleton className="h-24" />
-        ) : shownLogs.length === 0 ? (
+        ) : logs.length === 0 ? (
           <p className="text-[13px] text-text-3">Nothing logged yet.</p>
         ) : (
           <ul className="divide-y divide-line">
-            {shownLogs.map((l) => {
+            {logs.map((l) => {
               const k = data.keys.find((x) => x.id === l.key_id);
               const who = person(l.person_id);
               const actor = person(l.actor_id);
@@ -225,6 +264,7 @@ export function KeysPage() {
                     <span className="text-text-2">{ACTION_TEXT[l.action] ?? l.action}</span>{" "}
                     <span className="font-medium">{k?.name}</span>
                     {l.shift_date && <span className="text-text-2"> · {format(parseISO(l.shift_date), "EEE d MMM")}</span>}
+                    {l.action === "taken" && <span className="text-text-2"> from <span className="font-medium text-text">{person(l.from_person_id ?? null)?.display_name ?? "someone"}</span></span>}
                     {actor && actor.id !== who?.id && <span className="text-text-3"> · by {actor.display_name}</span>}
                   </span>
                   <span className="text-[12px] text-text-3" title={format(parseISO(l.at), "d MMM yyyy, HH:mm")}>{formatDistanceToNow(parseISO(l.at), { addSuffix: true })}</span>
@@ -232,6 +272,12 @@ export function KeysPage() {
               );
             })}
           </ul>
+        )}
+        {total > 0 && (
+          <Pagination
+            page={page} pageSize={pageSize} total={total} label="entries"
+            onPage={setPage} onPageSize={(n) => { setPageSize(n); setPage(1); }}
+          />
         )}
       </Card>
     </div>

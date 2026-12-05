@@ -10,6 +10,7 @@ import { supabase } from "@/lib/supabase/client";
 import { useWorkspaceData } from "@/lib/use-workspace-data";
 import { can, type Person } from "@/lib/types";
 import { cn } from "@/lib/cn";
+import { DEFAULT_PAGE_SIZE, PAGE_SIZES, Pagination } from "./pagination";
 import { Select as ThemedSelect } from "./pickers";
 
 type Draft = Partial<Person> & { full_name: string; display_name: string };
@@ -33,6 +34,12 @@ export function PeoplePage() {
     () => (data?.people ?? []).filter((p) => (showInactive || p.active) && (!q || p.full_name.toLowerCase().includes(q.toLowerCase()))),
     [data, q, showInactive],
   );
+  // People are already loaded for the whole workspace (the schedule needs them),
+  // so this list pages in memory after filtering.
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
+  const pages = Math.max(1, Math.ceil(list.length / pageSize));
+  const shown = list.slice((Math.min(page, pages) - 1) * pageSize, Math.min(page, pages) * pageSize);
   if (!data) return <div className="p-6"><Skeleton className="h-8 w-40" /><Skeleton className="mt-6 h-64" /></div>;
 
   const name = (arr: { id: string; name: string }[], id: string | null | undefined) => arr.find((x) => x.id === id)?.name ?? "—";
@@ -74,10 +81,10 @@ export function PeoplePage() {
         <h1 className="text-[24px] font-semibold tracking-tight">People</h1>
         <span className="text-[13px] text-text-3">{list.length} people</span>
         <div className="ml-auto flex items-center gap-2">
-          <label className="flex items-center gap-2 text-[12px] text-text-2">Show inactive <Switch checked={showInactive} onChange={setShowInactive} label="Show inactive" /></label>
+          <label className="flex items-center gap-2 text-[12px] text-text-2">Show inactive <Switch checked={showInactive} onChange={(v) => { setShowInactive(v); setPage(1); }} label="Show inactive" /></label>
           <div className="relative">
             <Search size={14} className="absolute left-3 top-3 text-text-3" />
-            <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" className="h-9 w-48 pl-8" />
+            <Input value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} placeholder="Search" className="h-9 w-48 pl-8" />
           </div>
           {manage && <Button size="sm" variant="primary" onClick={() => setEdit({ full_name: "", display_name: "", team_id: data.teams[0]?.id, color: "#8b93ff" })}><Plus size={14} /> Add person</Button>}
         </div>
@@ -87,7 +94,7 @@ export function PeoplePage() {
         <div className="grid grid-cols-[2fr_1fr_1.2fr_1fr_1.6fr] border-b border-line px-4 py-2.5 text-[11px] font-medium text-text-3">
           <span>Name</span><span>Team</span><span>Position</span><span>Role</span><span>Sign-in email</span>
         </div>
-        {list.map((p, i) => (
+        {shown.map((p, i) => (
           <CM.Root key={p.id}>
             <CM.Trigger asChild disabled={!manage}>
               <button
@@ -123,6 +130,13 @@ export function PeoplePage() {
           </CM.Root>
         ))}
       </div>
+      {list.length > PAGE_SIZES[0] && (
+        <Pagination
+          className="border-t-0"
+          page={Math.min(page, pages)} pageSize={pageSize} total={list.length} label="people"
+          onPage={setPage} onPageSize={(n) => { setPageSize(n); setPage(1); }}
+        />
+      )}
 
       <Sheet
         open={!!edit}

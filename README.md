@@ -28,6 +28,15 @@ There are two orgs: **Quiqup (Test)**, seeded with the CS Beirut team for trying
 - **Scoring**: when a week is published, each person's picks are compared with the schedule and points are saved. Getting the 1st choice takes points off; getting the 2nd or neither adds points. Every number is set in Settings → Preferences and scoring.
 - **Smart assign**: on the schedule, fills the empty cells for the people in view: highest score first, 1st choice, then 2nd, within staffing and max-off limits. It can be undone.
 
+## Since Phase 2
+
+- **One key, one holder**: the database allows one open holding per key. Every hand-over goes through `key_move()`, which locks the key, checks who the caller saw holding it (first one wins), moves it and logs it in one step. If someone else holds a key, the button reads "Take key"; the log records who took it from whom.
+- **Pagination**: one `Pagination` component (25 per page by default). The key log and score history page on the server; the People list pages in memory after filters.
+- **Weekly staffing**: the Staffing button on the schedule edits this week's staffing and max-off numbers without changing the team defaults. Weeks with custom numbers show a "Custom staffing" chip and can be reset. Smart assign uses the week's numbers.
+- **Top bar**: search (pages, people, keys and, for planners, shifts; Ctrl K), a notifications bell (placeholder), and a profile menu with the theme switch and "Enable notifications" (asks the browser, saves each person's choice in `user_settings`; nothing is sent yet). The workspace switcher is at the bottom of the sidebar.
+- **Shift counts** need the new `schedule.counts` permission (planners have it, agents don't).
+- Themed scrollbars that hide when you're not scrolling, and clicking outside the schedule clears the selection.
+
 Coming next: leave requests, then attendance and reports (Phase 3).
 
 ## Run locally

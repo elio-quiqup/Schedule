@@ -4,10 +4,11 @@ import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import * as Dropdown from "@radix-ui/react-dropdown-menu";
 import {
-  CalendarDays, Home, KeyRound, Users, Settings, Clock, Plane, Sparkles, ChevronsUpDown, Check, Sun, Moon, LogOut, PanelLeft,
+  CalendarDays, Home, KeyRound, Users, Settings, Clock, Plane, Sparkles, ChevronsUpDown, Check, PanelLeft,
 } from "lucide-react";
 import { AppContext } from "./app-context";
 import { Logo, LogoMark } from "./logo";
+import { TopBar } from "./topbar";
 import { cn } from "@/lib/cn";
 import { can, type Me, type Workspace } from "@/lib/types";
 
@@ -27,12 +28,10 @@ export function Shell({ me, workspaces, children }: { me: Me; workspaces: Worksp
   const path = usePathname();
   const [wsId, setWsId] = useState<string>(me.workspace_id ?? workspaces[0]?.id);
   const [collapsed, setCollapsed] = useState(false);
-  const [theme, setTheme] = useState<"dark" | "light">("dark");
 
   useEffect(() => {
     const saved = localStorage.getItem("ws");
     if (saved && workspaces.some((w) => w.id === saved)) setWsId(saved);
-    setTheme((document.documentElement.dataset.theme as "light") || "dark");
     setCollapsed(localStorage.getItem("nav-collapsed") === "1");
   }, [workspaces]);
 
@@ -42,12 +41,6 @@ export function Shell({ me, workspaces, children }: { me: Me; workspaces: Worksp
     [me, workspaces, workspace],
   );
 
-  function toggleTheme() {
-    const t = theme === "dark" ? "light" : "dark";
-    setTheme(t);
-    document.documentElement.dataset.theme = t;
-    localStorage.setItem("theme", t);
-  }
   function setNav(v: boolean) {
     setCollapsed(v);
     localStorage.setItem("nav-collapsed", v ? "1" : "0");
@@ -83,41 +76,6 @@ export function Shell({ me, workspaces, children }: { me: Me; workspaces: Worksp
             )}
           </div>
 
-          <Dropdown.Root>
-            <Dropdown.Trigger asChild>
-              <button
-                className={cn(
-                  "press mx-3 mb-3 flex h-10 items-center gap-2 rounded-xl border border-line bg-surface-2 px-2.5 text-left hover:border-line-strong",
-                  collapsed && "justify-center px-0",
-                )}
-              >
-                <span className="grid size-6 shrink-0 place-items-center rounded-md bg-surface-3 text-[11px] font-semibold">
-                  {workspace.name.slice(0, 2).toUpperCase()}
-                </span>
-                {!collapsed && (
-                  <>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[13px] font-medium">{workspace.name}</span>
-                      <span className="block truncate text-[11px] text-text-3">{me.org_name}</span>
-                    </span>
-                    <ChevronsUpDown size={14} className="text-text-3" />
-                  </>
-                )}
-              </button>
-            </Dropdown.Trigger>
-            <Dropdown.Portal>
-              <Dropdown.Content sideOffset={6} align="start" className="menu-panel anim-pop">
-                <div className="menu-label">Workspaces</div>
-                {workspaces.map((w) => (
-                  <Dropdown.Item key={w.id} className="menu-item" onSelect={() => ctx.setWorkspaceId(w.id)}>
-                    {w.name}
-                    <span className="kbd">{w.timezone}</span>
-                    {w.id === workspace.id && <Check size={14} className="text-accent" />}
-                  </Dropdown.Item>
-                ))}
-              </Dropdown.Content>
-            </Dropdown.Portal>
-          </Dropdown.Root>
 
           <nav className="flex flex-1 flex-col gap-0.5 px-3">
             {NAV.filter((n) => n.href !== "/people" || can(me, "people.manage")).map(({ href, label, icon: Icon }) => {
@@ -169,53 +127,57 @@ export function Shell({ me, workspaces, children }: { me: Me; workspaces: Worksp
             </Link>}
           </nav>
 
+          {/* Workspace / organization switcher lives at the bottom of the sidebar. */}
           <Dropdown.Root>
             <Dropdown.Trigger asChild>
-              <button className={cn("press m-3 flex items-center gap-2.5 rounded-xl p-2 text-left hover:bg-surface-2", collapsed && "justify-center")}>
-                <span
-                  className="grid size-8 shrink-0 place-items-center rounded-full text-[12px] font-semibold text-black/80"
-                  style={{ background: me.color }}
-                >
-                  {me.display_name.slice(0, 1)}
+              <button
+                className={cn(
+                  "press m-3 flex h-11 items-center gap-2 rounded-xl border border-line bg-surface-2 px-2.5 text-left hover:border-line-strong",
+                  collapsed && "justify-center px-0",
+                )}
+              >
+                <span className="grid size-6 shrink-0 place-items-center rounded-md bg-surface-3 text-[11px] font-semibold">
+                  {workspace.name.slice(0, 2).toUpperCase()}
                 </span>
                 {!collapsed && (
-                  <span className="min-w-0">
-                    <span className="block truncate text-[13px] font-medium">{me.full_name}</span>
-                    <span className="block truncate text-[11px] text-text-3">{me.role_name ?? "No role"}</span>
-                  </span>
+                  <>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[13px] font-medium">{workspace.name}</span>
+                      <span className="block truncate text-[11px] text-text-3">{me.org_name}</span>
+                    </span>
+                    <ChevronsUpDown size={14} className="text-text-3" />
+                  </>
                 )}
               </button>
             </Dropdown.Trigger>
             <Dropdown.Portal>
-              <Dropdown.Content side="top" align="start" sideOffset={6} className="menu-panel anim-pop">
-                <Dropdown.Item className="menu-item" onSelect={(e) => { e.preventDefault(); toggleTheme(); }}>
-                  {theme === "dark" ? <Sun size={14} /> : <Moon size={14} />}
-                  {theme === "dark" ? "Light appearance" : "Dark appearance"}
-                </Dropdown.Item>
-                <div className="menu-sep" />
-                <form action="/auth/signout" method="post">
-                  <Dropdown.Item asChild className="menu-item w-full">
-                    <button type="submit">
-                      <LogOut size={14} />
-                      Sign out
-                    </button>
+              <Dropdown.Content side="top" sideOffset={6} align="start" className="menu-panel anim-pop">
+                <div className="menu-label">{me.org_name} · workspaces</div>
+                {workspaces.map((w) => (
+                  <Dropdown.Item key={w.id} className="menu-item" onSelect={() => ctx.setWorkspaceId(w.id)}>
+                    {w.name}
+                    <span className="kbd">{w.timezone}</span>
+                    {w.id === workspace.id && <Check size={14} className="text-accent" />}
                   </Dropdown.Item>
-                </form>
+                ))}
               </Dropdown.Content>
             </Dropdown.Portal>
           </Dropdown.Root>
         </aside>
 
-        <main className="relative min-w-0 flex-1 overflow-auto">
+        <div className="flex min-w-0 flex-1 flex-col">
           {me.org_is_test && (
-            <div className="sticky top-0 z-30 flex h-7 items-center justify-center gap-2 bg-[color-mix(in_srgb,var(--warn)_14%,var(--bg))] text-[11px] font-medium text-warn">
+            <div className="flex h-7 shrink-0 items-center justify-center gap-2 bg-[color-mix(in_srgb,var(--warn)_14%,var(--bg))] text-[11px] font-medium text-warn">
               Test organization · changes here don&apos;t affect the real schedule
             </div>
           )}
-          <div key={path} className="anim-rise">
-            {children}
-          </div>
-        </main>
+          <TopBar />
+          <main className="relative min-h-0 flex-1 overflow-auto">
+            <div key={path} className="anim-rise">
+              {children}
+            </div>
+          </main>
+        </div>
       </div>
     </AppContext.Provider>
   );

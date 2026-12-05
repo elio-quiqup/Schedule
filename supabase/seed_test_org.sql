@@ -40,11 +40,11 @@ begin
 
   insert into roles(org_id, name, level, permissions, is_system) values (org, 'Owner', 100, '{*}', true) returning id into r_owner;
   insert into roles(org_id, name, level, permissions) values (org, 'Admin', 90,
-    '{org.manage,settings.manage,people.manage,schedule.edit,schedule.publish,notes.private,keys.manage,leave.approve,attendance.manage}') returning id into r_admin;
+    '{org.manage,settings.manage,people.manage,schedule.edit,schedule.publish,schedule.counts,notes.private,keys.manage,leave.approve,attendance.manage}') returning id into r_admin;
   insert into roles(org_id, name, level, permissions) values (org, 'Manager', 70,
-    '{settings.manage,people.manage,schedule.edit,schedule.publish,notes.private,keys.manage,leave.approve,attendance.manage}') returning id into r_mgr;
+    '{settings.manage,people.manage,schedule.edit,schedule.publish,schedule.counts,notes.private,keys.manage,leave.approve,attendance.manage}') returning id into r_mgr;
   insert into roles(org_id, name, level, permissions) values (org, 'Team lead', 50,
-    '{schedule.edit,schedule.publish,notes.private,keys.manage,leave.approve,attendance.manage}') returning id into r_tl;
+    '{schedule.edit,schedule.publish,schedule.counts,notes.private,keys.manage,leave.approve,attendance.manage}') returning id into r_tl;
   insert into roles(org_id, name, level, permissions) values (org, 'Agent', 10, '{}') returning id into r_agent;
 
   insert into positions(org_id, name, sort) values (org, 'Team lead', 0) returning id into p_tl;
