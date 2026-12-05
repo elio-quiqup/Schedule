@@ -1,0 +1,895 @@
+"use client";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import * as CM from "@radix-ui/react-context-menu";
+import * as Tooltip from "@radix-ui/react-tooltip";
+import * as Dropdown from "@radix-ui/react-dropdown-menu";
+import { addDays, format, parseISO } from "date-fns";
+import { toast } from "sonner";
+import {
+  ChevronLeft, ChevronRight, Copy, Redo2, Undo2, Search, KeyRound, Home, Building2, Tag as TagIcon, CalendarOff,
+  Plane, Thermometer, Hourglass, Eraser, ClipboardPaste, Pencil, StickyNote, AlertTriangle, Check, Clock3, MousePointer2,
+  ChevronDown, Send, Users, CalendarDays,
+} from "lucide-react";
+import { useApp } from "@/components/app-context";
+import { Button, Modal, Skeleton } from "@/components/ui";
+import { supabase } from "@/lib/supabase/client";
+import { useWorkspaceData } from "@/lib/use-workspace-data";
+import { can, type Assignment, type Kind, type Person, type Week } from "@/lib/types";
+import { iso, weekDays, weekStartOf, hours } from "@/lib/time";
+import { cn } from "@/lib/cn";
+import { Cell } from "./cell";
+import { CellEditor, type EditorSave } from "./cell-editor";
+import {
+  blankAssignment, cellKey, heldBy, keyFlags, overtimeMinutes, splitKey, staffingFor, toRow, workedMinutes,
+} from "./logic";
+
+type Change = { key: string; before: Assignment | null; after: Assignment | null };
+type Pos = { r: number; c: number };
+type MenuTarget = { type: "cell" } | { type: "person"; personId: string } | { type: "day"; date: string } | null;
+type NoteMap = Map<string, { private?: string; public?: string }>;
+
+export function ScheduleBoard() {
+  const { me, workspace } = useApp();
+  const editable = can(me, "schedule.edit");
+  const canPublish = can(me, "schedule.publish");
+  const canPrivate = can(me, "notes.private");
+  const { data } = useWorkspaceData(workspace.id);
+  const router = useRouter();
+
+  const [weekStart, setWeekStart] = useState(() => iso(weekStartOf(new Date())));
+  const [team, setTeam] = useState<string>("all");
+  const [query, setQuery] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [cells, setCells] = useState<Map<string, Assignment>>(new Map());
+  const [notes, setNotes] = useState<NoteMap>(new Map());
+  const [week, setWeek] = useState<Week | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const [anchor, setAnchor] = useState<Pos | null>(null);
+  const [active, setActive] = useState<Pos | null>(null);
+  const [undoStack, setUndo] = useState<Change[][]>([]);
+  const [redoStack, setRedo] = useState<Change[][]>([]);
+  const [editor, setEditor] = useState<{ personId: string; date: string } | null>(null);
+  const [menu, setMenu] = useState<MenuTarget>(null);
+  const [flash, setFlash] = useState<Set<string>>(new Set());
+  const [copyOpen, setCopyOpen] = useState(false);
+  const [publishing, setPublishing] = useState(false);
+  const dragging = useRef(false);
+  const clipboard = useRef<{ dr: number; dc: number; a: Assignment | null }[] | null>(null);
+  const pendingWrites = useRef(0);
+  const gridRef = useRef<HTMLDivElement>(null);
+
+  const days = useMemo(() => weekDays(weekStart), [weekStart]);
+  const today = iso(new Date());
+
+  const maps = useMemo(() => {
+    if (!data) return null;
+    return {
+      templates: new Map(data.templates.map((t) => [t.id, t])),
+      tags: new Map(data.tags.map((t) => [t.id, t])),
+      keys: new Map(data.keys.map((k) => [k.id, k])),
+      leaveTypes: new Map(data.leaveTypes.map((l) => [l.id, l])),
+    };
+  }, [data]);
+
+  // ── Rows: people in view, grouped by team ──
+  const groups = useMemo(() => {
+    if (!data) return [];
+    const q = query.trim().toLowerCase();
+    const people = data.people.filter(
+      (p) => p.active && p.workspace_id === workspace.id && (team === "all" || p.team_id === team) &&
+        (!q || p.full_name.toLowerCase().includes(q) || p.display_name.toLowerCase().includes(q)),
+    );
+    const teams = data.teams.filter((t) => !t.archived && (team === "all" || t.id === team));
+    const out = teams.map((t) => ({ team: t, people: people.filter((p) => p.team_id === t.id) })).filter((g) => g.people.length);
+    const loose = people.filter((p) => !p.team_id || !teams.some((t) => t.id === p.team_id));
+    if (loose.length && team === "all") out.push({ team: { id: "none", name: "No team", color: "#8a8a8a" } as never, people: loose });
+    return out;
+  }, [data, team, query, workspace.id]);
+  const rows: Person[] = useMemo(() => groups.flatMap((g) => g.people), [groups]);
+  const teamIdsInView = useMemo(() => groups.map((g) => g.team.id).filter((x) => x !== "none"), [groups]);
+
+  // ── Load the week ──
+  const loadWeek = useCallback(async () => {
+    const sb = supabase();
+    const from = days[0], to = days[6];
+    const { data: w } = await sb.from("schedule_weeks").select("*").eq("workspace_id", workspace.id).eq("week_start", from).maybeSingle();
+    setWeek(w as Week | null);
+    const next = new Map<string, Assignment>();
+    const nextNotes: NoteMap = new Map();
+    if (editable) {
+      const [{ data: rowsA, error }, { data: rowsN }] = await Promise.all([
+        sb.from("assignments").select("*").eq("workspace_id", workspace.id).gte("date", from).lte("date", to),
+        sb.from("cell_notes").select("*").eq("workspace_id", workspace.id).gte("date", from).lte("date", to),
+      ]);
+      if (error) toast.error("Couldn't load the schedule", { description: error.message });
+      for (const a of rowsA ?? []) next.set(cellKey(a.person_id, a.date), a as Assignment);
+      for (const n of rowsN ?? []) {
+        const k = cellKey(n.person_id, n.date);
+        nextNotes.set(k, { ...nextNotes.get(k), [n.visibility]: n.body });
+      }
+    } else if (w && (w as Week).version > 0) {
+      const { data: pub } = await sb.from("published_assignments").select("*").eq("week_id", (w as Week).id);
+      for (const r of pub ?? []) {
+        const a = r.data as Assignment & { public_note?: string | null };
+        next.set(cellKey(r.person_id, r.date), a);
+        if (a.public_note) nextNotes.set(cellKey(r.person_id, r.date), { public: a.public_note });
+      }
+    }
+    setCells(next);
+    setNotes(nextNotes);
+    setLoading(false);
+  }, [days, workspace.id, editable]);
+
+  useEffect(() => { setLoading(true); setSel(new Set()); setActive(null); loadWeek(); }, [loadWeek]);
+
+  // Live updates from other planners
+  useEffect(() => {
+    const sb = supabase();
+    let t: ReturnType<typeof setTimeout>;
+    const ch = sb
+      .channel(`sched-${workspace.id}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "assignments", filter: `workspace_id=eq.${workspace.id}` }, () => {
+        clearTimeout(t);
+        t = setTimeout(() => { if (pendingWrites.current === 0) loadWeek(); }, 900);
+      })
+      .subscribe();
+    return () => { clearTimeout(t); sb.removeChannel(ch); };
+  }, [workspace.id, loadWeek]);
+
+  // ── Writes ──
+  const persist = useCallback(
+    async (changes: Change[]) => {
+      const sb = supabase();
+      const ups = changes.filter((c) => c.after).map((c) => ({ ...toRow(c.after!), updated_by: me.id, updated_at: new Date().toISOString() }));
+      const dels = changes.filter((c) => !c.after && c.before);
+      pendingWrites.current++;
+      try {
+        if (ups.length) {
+          const { error } = await sb.from("assignments").upsert(ups, { onConflict: "person_id,date" });
+          if (error) throw error;
+        }
+        const byPerson = new Map<string, string[]>();
+        for (const c of dels) {
+          const { personId, date } = splitKey(c.key);
+          byPerson.set(personId, [...(byPerson.get(personId) ?? []), date]);
+        }
+        for (const [personId, dates] of byPerson) {
+          const { error } = await sb.from("assignments").delete().eq("person_id", personId).in("date", dates);
+          if (error) throw error;
+        }
+        // key log for shift key changes
+        const logs = changes
+          .filter((c) => (c.before?.key_id ?? null) !== (c.after?.key_id ?? null))
+          .flatMap((c) => {
+            const { personId, date } = splitKey(c.key);
+            const out = [];
+            if (c.before?.key_id) out.push({ key_id: c.before.key_id, person_id: personId, actor_id: me.id, action: "shift_unassigned", shift_date: date });
+            if (c.after?.key_id) out.push({ key_id: c.after.key_id, person_id: personId, actor_id: me.id, action: "shift_assigned", shift_date: date });
+            return out;
+          });
+        if (logs.length) await sb.from("key_logs").insert(logs);
+        return true;
+      } catch (e) {
+        toast.error("Couldn't save that change", { description: (e as Error).message });
+        return false;
+      } finally {
+        pendingWrites.current--;
+      }
+    },
+    [me.id],
+  );
+
+  const apply = useCallback(
+    async (afters: { key: string; after: Assignment | null }[], opts: { record?: boolean; quiet?: boolean } = {}) => {
+      const changes: Change[] = afters
+        .map(({ key, after }) => ({ key, before: cells.get(key) ?? null, after }))
+        .filter((c) => JSON.stringify(c.before && toRow(c.before)) !== JSON.stringify(c.after && toRow(c.after)));
+      if (!changes.length) return true;
+      const prev = cells;
+      setCells((m) => {
+        const n = new Map(m);
+        for (const c of changes) { if (c.after) n.set(c.key, c.after); else n.delete(c.key); }
+        return n;
+      });
+      setFlash(new Set(changes.map((c) => c.key)));
+      setTimeout(() => setFlash(new Set()), 300);
+      if (opts.record !== false) { setUndo((u) => [...u.slice(-49), changes]); setRedo([]); }
+      setWeek((w) => (w ? { ...w, has_unpublished_changes: true } : w));
+      const ok = await persist(changes);
+      if (!ok) {
+        setCells(prev);
+        if (opts.record !== false) setUndo((u) => u.slice(0, -1));
+      } else if (!opts.quiet && changes.length > 1) {
+        toast.success(`Updated ${changes.length} cells`);
+      }
+      return ok;
+    },
+    [cells, persist],
+  );
+
+  const undo = useCallback(async () => {
+    const last = undoStack.at(-1);
+    if (!last) return;
+    setUndo((u) => u.slice(0, -1));
+    setRedo((r) => [...r, last]);
+    await apply(last.map((c) => ({ key: c.key, after: c.before })), { record: false, quiet: true });
+    toast("Undone", { duration: 1200 });
+  }, [undoStack, apply]);
+  const redo = useCallback(async () => {
+    const last = redoStack.at(-1);
+    if (!last) return;
+    setRedo((r) => r.slice(0, -1));
+    setUndo((u) => [...u, last]);
+    await apply(last.map((c) => ({ key: c.key, after: c.after })), { record: false, quiet: true });
+    toast("Redone", { duration: 1200 });
+  }, [redoStack, apply]);
+
+  // ── Selection helpers ──
+  const selected = useCallback(() => [...sel].map(splitKey), [sel]);
+  const posOf = (personId: string, date: string): Pos => ({ r: rows.findIndex((p) => p.id === personId), c: days.indexOf(date) });
+  const keyAt = (p: Pos) => (rows[p.r] && days[p.c] ? cellKey(rows[p.r].id, days[p.c]) : null);
+  const rect = (a: Pos, b: Pos) => {
+    const s = new Set<string>();
+    for (let r = Math.min(a.r, b.r); r <= Math.max(a.r, b.r); r++)
+      for (let c = Math.min(a.c, b.c); c <= Math.max(a.c, b.c); c++) { const k = keyAt({ r, c }); if (k) s.add(k); }
+    return s;
+  };
+
+  const patchSelection = useCallback(
+    (fn: (prev: Assignment | undefined, personId: string, date: string) => Assignment | null | undefined) =>
+      apply(
+        selected()
+          .map(({ personId, date }) => {
+            const k = cellKey(personId, date);
+            const next = fn(cells.get(k), personId, date);
+            return next === undefined ? null : { key: k, after: next };
+          })
+          .filter((x): x is { key: string; after: Assignment | null } => x !== null),
+      ),
+    [apply, selected, cells],
+  );
+
+  const base = (prev: Assignment | undefined, personId: string, date: string) =>
+    prev ? { ...prev } : blankAssignment(workspace.id, personId, date);
+
+  const setKind = (kind: Kind, leaveTypeId?: string | null) =>
+    patchSelection((prev, p, d) => ({
+      ...base(prev, p, d), kind,
+      leave_type_id: leaveTypeId ?? (kind === "sick" ? data?.leaveTypes.find((l) => l.kind === "sick")?.id ?? null : kind === "off" ? null : prev?.leave_type_id ?? data?.leaveTypes.find((l) => l.kind === "leave")?.id ?? null),
+      ...(kind !== "shift" ? { shift_template_id: null, segments: null, overtime_segments: null, key_id: null } : {}),
+    }));
+  const setTemplate = (id: string) =>
+    patchSelection((prev, p, d) => ({ ...base(prev, p, d), kind: "shift", shift_template_id: id, segments: null, leave_type_id: null }));
+  const setKey = (keyId: string | null) =>
+    patchSelection((prev) => (prev?.kind === "shift" ? { ...prev, key_id: keyId } : undefined));
+  const setLocation = (loc: "onsite" | "remote") =>
+    patchSelection((prev) => (prev?.kind === "shift" ? { ...prev, location: loc } : undefined));
+  const toggleTag = (tagId: string) => {
+    const list = selected().map(({ personId, date }) => cells.get(cellKey(personId, date))).filter(Boolean) as Assignment[];
+    const all = list.length > 0 && list.every((a) => a.tag_ids.includes(tagId));
+    return patchSelection((prev) => (prev ? { ...prev, tag_ids: all ? prev.tag_ids.filter((t) => t !== tagId) : [...new Set([...prev.tag_ids, tagId])] } : undefined));
+  };
+  const clearSel = () => patchSelection(() => null);
+
+  const copySel = () => {
+    const s = selected();
+    if (!s.length) return;
+    const ps = s.map(({ personId, date }) => posOf(personId, date));
+    const r0 = Math.min(...ps.map((p) => p.r)), c0 = Math.min(...ps.map((p) => p.c));
+    clipboard.current = s.map(({ personId, date }, i) => ({ dr: ps[i].r - r0, dc: ps[i].c - c0, a: cells.get(cellKey(personId, date)) ?? null }));
+    toast(`Copied ${s.length} cell${s.length > 1 ? "s" : ""}`, { duration: 1200 });
+  };
+  const pasteSel = () => {
+    const clip = clipboard.current;
+    if (!clip || !active) return;
+    const out: { key: string; after: Assignment | null }[] = [];
+    for (const item of clip) {
+      const r = active.r + item.dr, c = active.c + item.dc;
+      const k = keyAt({ r, c });
+      if (!k) continue;
+      out.push({ key: k, after: item.a ? { ...item.a, id: undefined, person_id: rows[r].id, date: days[c] } : null });
+    }
+    apply(out);
+  };
+
+  const selectAll = () => {
+    const s = new Set<string>();
+    rows.forEach((p) => days.forEach((d) => s.add(cellKey(p.id, d))));
+    setSel(s);
+  };
+
+  // ── Keyboard ──
+  function onKeyDown(e: React.KeyboardEvent) {
+    if (!editable || editor || !data) return;
+    const mod = e.metaKey || e.ctrlKey;
+    if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
+    if (mod && e.key.toLowerCase() === "y") { e.preventDefault(); redo(); return; }
+    if (mod && e.key.toLowerCase() === "c") { e.preventDefault(); copySel(); return; }
+    if (mod && e.key.toLowerCase() === "v") { e.preventDefault(); pasteSel(); return; }
+    if (mod && e.key.toLowerCase() === "a") { e.preventDefault(); selectAll(); return; }
+    if (e.key === "Escape") { setSel(new Set()); setActive(null); return; }
+    const arrows: Record<string, [number, number]> = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
+    if (arrows[e.key]) {
+      e.preventDefault();
+      const cur = active ?? { r: 0, c: 0 };
+      const nxt = { r: Math.max(0, Math.min(rows.length - 1, cur.r + arrows[e.key][0])), c: Math.max(0, Math.min(6, cur.c + arrows[e.key][1])) };
+      setActive(nxt);
+      if (e.shiftKey && anchor) setSel(rect(anchor, nxt));
+      else { setAnchor(nxt); const k = keyAt(nxt); setSel(new Set(k ? [k] : [])); }
+      return;
+    }
+    if (!sel.size) return;
+    if (e.key === "Enter") { e.preventDefault(); openEditorFor(active); return; }
+    if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); clearSel(); return; }
+    const k = e.key.toLowerCase();
+    if (k === "o") setKind("off");
+    else if (k === "s") setKind("sick");
+    else if (k === "l") setKind("leave");
+    else if (k === "p") setKind("pending_leave");
+    else if (k === "r") setLocation("remote");
+    else if (k === "w") setLocation("onsite");
+    else if (/^[1-9]$/.test(k)) {
+      const t = data.templates.filter((x) => !x.archived)[Number(k) - 1];
+      if (t) setTemplate(t.id);
+    }
+  }
+
+  function openEditorFor(p: Pos | null) {
+    if (!p) return;
+    const person = rows[p.r];
+    if (person && days[p.c]) setEditor({ personId: person.id, date: days[p.c] });
+  }
+
+  // ── Mouse selection ──
+  function onCellDown(e: React.MouseEvent, r: number, c: number) {
+    if (e.button !== 0 || !editable) return;
+    const k = keyAt({ r, c })!;
+    gridRef.current?.focus({ preventScroll: true });
+    if (e.shiftKey && anchor) { setSel(rect(anchor, { r, c })); setActive({ r, c }); return; }
+    if (e.metaKey || e.ctrlKey) {
+      setSel((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+      setAnchor({ r, c }); setActive({ r, c }); return;
+    }
+    dragging.current = true;
+    setAnchor({ r, c }); setActive({ r, c }); setSel(new Set([k]));
+  }
+  function onCellEnter(r: number, c: number) {
+    if (dragging.current && anchor) { setSel(rect(anchor, { r, c })); setActive({ r, c }); }
+  }
+  useEffect(() => {
+    const up = () => { dragging.current = false; };
+    window.addEventListener("mouseup", up);
+    return () => window.removeEventListener("mouseup", up);
+  }, []);
+  function onCellContext(r: number, c: number) {
+    const k = keyAt({ r, c })!;
+    if (!sel.has(k)) { setSel(new Set([k])); setAnchor({ r, c }); }
+    setActive({ r, c });
+    setMenu({ type: "cell" });
+  }
+
+  // ── Editor save ──
+  async function saveEditor(s: EditorSave) {
+    if (!editor) return false;
+    const targets = sel.has(cellKey(editor.personId, editor.date)) && sel.size > 1 ? selected() : [{ personId: editor.personId, date: editor.date }];
+    const ok = await apply(targets.map(({ personId, date }) => ({
+      key: cellKey(personId, date),
+      after: s.assignment ? { ...s.assignment, id: undefined, person_id: personId, date } : null,
+    })), { quiet: true });
+    if (!ok) return false;
+    // notes
+    const sb = supabase();
+    for (const { personId, date } of targets) {
+      for (const vis of ["private", "public"] as const) {
+        if (vis === "private" && !canPrivate) continue;
+        const body = (vis === "private" ? s.privateNote : s.publicNote).trim();
+        const k = cellKey(personId, date);
+        const had = notes.get(k)?.[vis];
+        if ((had ?? "") === body) continue;
+        const res = body
+          ? await sb.from("cell_notes").upsert({ workspace_id: workspace.id, person_id: personId, date, visibility: vis, body, author_id: me.id }, { onConflict: "person_id,date,visibility" })
+          : await sb.from("cell_notes").delete().eq("person_id", personId).eq("date", date).eq("visibility", vis);
+        if (res.error) { toast.error("Couldn't save the note", { description: res.error.message }); return false; }
+        setNotes((m) => { const n = new Map(m); n.set(k, { ...n.get(k), [vis]: body || undefined }); return n; });
+      }
+    }
+    toast.success(targets.length > 1 ? `Saved ${targets.length} cells` : "Saved");
+    return true;
+  }
+
+  // ── Copy last week ──
+  async function copyLastWeek(mode: "empty" | "all") {
+    const sb = supabase();
+    const prevDays = days.map((d) => iso(addDays(parseISO(d), -7)));
+    const { data: prev, error } = await sb.from("assignments").select("*").eq("workspace_id", workspace.id).gte("date", prevDays[0]).lte("date", prevDays[6]);
+    if (error) { toast.error("Couldn't read last week", { description: error.message }); return; }
+    const ids = new Set(rows.map((p) => p.id));
+    const out = ((prev ?? []) as Assignment[])
+      .filter((a) => ids.has(a.person_id))
+      .map((a) => {
+        const date = iso(addDays(parseISO(a.date), 7));
+        return { key: cellKey(a.person_id, date), after: { ...(a as Assignment), id: undefined, date } };
+      })
+      .filter((x: { key: string }) => mode === "all" || !cells.has(x.key));
+    setCopyOpen(false);
+    if (!out.length) { toast("Nothing to copy", { description: "Last week has no cells for the people in view." }); return; }
+    const ok = await apply(out, { quiet: true });
+    if (ok) toast.success(`Copied ${out.length} cells from last week`, { action: { label: "Undo", onClick: () => undo() } });
+  }
+
+  async function publish() {
+    setPublishing(true);
+    const { data: v, error } = await supabase().rpc("publish_week", { p_workspace: workspace.id, p_week_start: weekStart });
+    setPublishing(false);
+    if (error) { toast.error("Couldn't publish", { description: error.message }); return; }
+    setWeek((w) => ({ ...(w ?? ({} as Week)), status: "published", version: v as number, has_unpublished_changes: false, published_at: new Date().toISOString() }));
+    toast.success(`Week published · v${v}`, { description: "Agents can now see this schedule." });
+  }
+
+  // ── Bulk row/day actions ──
+  const rowKeys = (personId: string) => days.map((d) => cellKey(personId, d));
+  const dayKeys = (date: string) => rows.map((p) => cellKey(p.id, date));
+  const fillEmptyOff = (keys: string[]) =>
+    apply(keys.filter((k) => !cells.has(k)).map((k) => { const { personId, date } = splitKey(k); return { key: k, after: blankAssignment(workspace.id, personId, date) }; }));
+
+  if (!data || !maps) return <BoardSkeleton />;
+
+  const selCount = sel.size;
+  const status = !week || week.version === 0 ? "Draft" : week.has_unpublished_changes ? `Published v${week.version} · changes not published` : `Published v${week.version}`;
+  const editorPerson = editor ? data.people.find((p) => p.id === editor.personId) : undefined;
+  const activeTemplates = data.templates.filter((t) => !t.archived);
+
+  return (
+    <Tooltip.Provider delayDuration={250}>
+      <div className="flex min-h-full flex-col px-6 pb-10 pt-5">
+        {/* Header */}
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="text-[24px] font-semibold tracking-tight">Schedule</h1>
+          <span className="h-5 w-px bg-line-strong" />
+          <span className="text-[15px] font-medium">
+            {format(parseISO(days[0]), "d MMM")} – {format(parseISO(days[6]), "d MMM yyyy")}
+          </span>
+          <span
+            className={cn(
+              "rounded-md px-1.5 py-0.5 text-[11px] font-medium",
+              !week || week.version === 0 ? "bg-surface-3 text-text-2" : week.has_unpublished_changes ? "bg-warn/15 text-warn" : "bg-ok/15 text-ok",
+            )}
+          >
+            {status}
+          </span>
+          <div className="ml-auto flex items-center gap-2">
+            {editable && (
+              <>
+                <Button size="sm" variant="ghost" onClick={undo} disabled={!undoStack.length} aria-label="Undo" title="Undo (Ctrl+Z)"><Undo2 size={15} /></Button>
+                <Button size="sm" variant="ghost" onClick={redo} disabled={!redoStack.length} aria-label="Redo" title="Redo (Ctrl+Shift+Z)"><Redo2 size={15} /></Button>
+                <Button size="sm" onClick={() => setCopyOpen(true)}><Copy size={14} /> Copy last week</Button>
+              </>
+            )}
+            {canPublish && (
+              <Button
+                size="sm"
+                variant="primary"
+                loading={publishing}
+                disabled={!!week && week.version > 0 && !week.has_unpublished_changes}
+                onClick={publish}
+              >
+                {week && week.version > 0 && !week.has_unpublished_changes ? <><Check size={14} /> Published</> : <><Send size={13} /> {week && week.version > 0 ? "Publish update" : "Publish week"}</>}
+              </Button>
+            )}
+          </div>
+        </div>
+
+        {/* Toolbar */}
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <Dropdown.Root>
+            <Dropdown.Trigger asChild>
+              <button className="press flex h-9 min-w-[150px] items-center gap-2 rounded-xl border border-line bg-surface px-3 text-[13px] hover:border-line-strong">
+                <Users size={14} className="text-text-3" />
+                {team === "all" ? "All teams" : data.teams.find((t) => t.id === team)?.name}
+                <ChevronDown size={14} className="ml-auto text-text-3" />
+              </button>
+            </Dropdown.Trigger>
+            <Dropdown.Portal>
+              <Dropdown.Content align="start" sideOffset={6} className="menu-panel anim-pop">
+                {[{ id: "all", name: "All teams", color: "transparent" }, ...data.teams.filter((t) => !t.archived)].map((t) => (
+                  <Dropdown.Item key={t.id} className="menu-item" onSelect={() => setTeam(t.id)}>
+                    <span className="size-2 rounded-full" style={{ background: t.color }} />
+                    {t.name}
+                    {team === t.id && <Check size={14} className="ml-auto text-accent" />}
+                  </Dropdown.Item>
+                ))}
+              </Dropdown.Content>
+            </Dropdown.Portal>
+          </Dropdown.Root>
+          <div className={cn("flex h-9 items-center overflow-hidden rounded-xl border border-line bg-surface transition-[width] duration-300 [transition-timing-function:var(--ease-out)]", searchOpen || query ? "w-56" : "w-9")}>
+            <button aria-label="Search people" onClick={() => setSearchOpen((v) => !v)} className="grid size-9 shrink-0 place-items-center text-text-3 hover:text-text">
+              <Search size={14} />
+            </button>
+            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find a teammate…" className="h-full min-w-0 flex-1 bg-transparent pr-3 text-[13px] outline-none placeholder:text-text-3" onBlur={() => !query && setSearchOpen(false)} autoFocus={searchOpen} />
+          </div>
+          {editable && selCount > 0 && (
+            <span className="anim-rise flex items-center gap-1.5 rounded-full bg-accent/12 px-2.5 py-1 text-[12px] font-medium text-accent">
+              <MousePointer2 size={12} /> {selCount} selected · right-click for actions
+            </span>
+          )}
+          <div className="ml-auto flex items-center gap-1.5">
+            <Button size="sm" variant="secondary" aria-label="Previous week" onClick={() => setWeekStart(iso(addDays(parseISO(weekStart), -7)))}><ChevronLeft size={15} /></Button>
+            <Button size="sm" variant="secondary" onClick={() => setWeekStart(iso(weekStartOf(new Date())))}>Today</Button>
+            <Button size="sm" variant="secondary" aria-label="Next week" onClick={() => setWeekStart(iso(addDays(parseISO(weekStart), 7)))}><ChevronRight size={15} /></Button>
+            <label className="press relative grid h-8 w-9 cursor-pointer place-items-center rounded-xl border border-line bg-surface-2 hover:border-line-strong" title="Jump to date">
+              <CalendarDays size={14} />
+              <input type="date" className="absolute inset-0 cursor-pointer opacity-0" onChange={(e) => e.target.value && setWeekStart(iso(weekStartOf(parseISO(e.target.value))))} />
+            </label>
+          </div>
+        </div>
+
+        {!editable && (!week || week.version === 0) && !loading && (
+          <div className="anim-rise mt-4 rounded-2xl border border-line bg-surface px-5 py-4 text-[13px] text-text-2">
+            This week isn&apos;t published yet. You&apos;ll see your shifts here once your team lead publishes it.
+          </div>
+        )}
+
+        {/* Grid */}
+        <CM.Root onOpenChange={(o) => !o && setMenu(null)}>
+          <CM.Trigger asChild disabled={!editable}>
+            <div
+              ref={gridRef}
+              tabIndex={0}
+              onKeyDown={onKeyDown}
+              role="grid"
+              aria-label="Week schedule"
+              className="mt-4 select-none overflow-hidden rounded-2xl border border-line bg-surface outline-none"
+            >
+              {/* Day headers */}
+              <div className="sticky top-7 z-20 grid grid-cols-[220px_repeat(7,minmax(120px,1fr))_96px] border-b border-line bg-surface/95 backdrop-blur">
+                <div className="flex items-end px-4 py-3 text-[12px] text-text-3">{rows.length} people</div>
+                {days.map((d) => {
+                  const st = staffingFor(d, cells, rows, data, teamIdsInView);
+                  const flags = keyFlags(d, cells, rows, maps.templates, data.keys);
+                  const isToday = d === today;
+                  return (
+                    <div
+                      key={d}
+                      onContextMenu={() => setMenu({ type: "day", date: d })}
+                      className={cn("border-l border-line px-3 pb-2 pt-3", isToday && "bg-accent/[0.06]")}
+                    >
+                      <div className="flex items-center gap-1.5 text-[12px]">
+                        <span className="text-text-3">{format(parseISO(d), "EEE")}</span>
+                        <span className={cn("font-semibold", isToday && "grid size-5 place-items-center rounded-full bg-accent text-[11px] text-accent-ink")}>{format(parseISO(d), "d")}</span>
+                        {editable && flags.length > 0 && (
+                          <Tooltip.Root>
+                            <Tooltip.Trigger asChild>
+                              <span className="ml-auto flex items-center gap-0.5 rounded-md bg-bad/15 px-1 py-0.5 text-[10px] font-medium text-bad"><KeyRound size={10} />{flags.length}</span>
+                            </Tooltip.Trigger>
+                            <Tooltip.Portal>
+                              <Tooltip.Content sideOffset={6} className="menu-panel anim-pop max-w-60 px-3 py-2 text-[12px]">
+                                {flags.map((f) => <div key={f.text} className="flex items-center gap-1.5"><AlertTriangle size={11} className="text-bad" />{f.text}</div>)}
+                              </Tooltip.Content>
+                            </Tooltip.Portal>
+                          </Tooltip.Root>
+                        )}
+                      </div>
+                      {editable && (<Tooltip.Root>
+                        <Tooltip.Trigger asChild>
+                          <div
+                            className={cn(
+                              "mt-1.5 w-fit cursor-default whitespace-nowrap rounded-md px-1.5 py-0.5 text-[10.5px] font-medium",
+                              st.underCount ? "bg-bad/15 text-bad" : st.lines.length ? "bg-ok/12 text-ok" : "bg-surface-2 text-text-3",
+                            )}
+                          >
+                            {st.onShift} on{st.needed ? ` · need ${st.needed}` : ""}
+                          </div>
+                        </Tooltip.Trigger>
+                        <Tooltip.Portal>
+                          <Tooltip.Content sideOffset={6} className="menu-panel anim-pop w-56 px-3 py-2 text-[12px]">
+                            {st.lines.length === 0 && <div className="text-text-3">No staffing rules for this day</div>}
+                            {st.lines.map((l) => (
+                              <div key={l.label} className="flex justify-between py-0.5">
+                                <span className="text-text-2">{l.label}</span>
+                                <span className={cn(l.under ? "text-bad" : l.over ? "text-warn" : "text-ok")}>{l.have}{l.min != null ? ` / ${l.min}` : ""}{l.max != null ? ` (max ${l.max})` : ""}</span>
+                              </div>
+                            ))}
+                            <div className="mt-1 flex justify-between border-t border-line pt-1">
+                              <span className="text-text-2">Off / leave</span>
+                              <span className={cn(st.offLimit != null && st.off > st.offLimit ? "text-bad" : "text-text")}>{st.off}{st.offLimit != null ? ` / max ${st.offLimit}` : ""}</span>
+                            </div>
+                          </Tooltip.Content>
+                        </Tooltip.Portal>
+                      </Tooltip.Root>)}
+                    </div>
+                  );
+                })}
+                <div className="flex items-end border-l border-line px-3 pb-2 text-[11px] text-text-3">Week</div>
+              </div>
+
+              {loading ? (
+                <div className="grid gap-2 p-4">{Array.from({ length: 8 }).map((_, i) => <Skeleton key={i} className="h-10" />)}</div>
+              ) : rows.length === 0 ? (
+                <div className="p-12 text-center text-[13px] text-text-3">No one matches. Try another team or clear the search.</div>
+              ) : (
+                groups.map((g) => (
+                  <div key={g.team.id}>
+                    <div className="flex h-8 items-center gap-2 border-b border-line bg-surface-2/60 px-4 text-[11px] font-medium text-text-2">
+                      <span className="size-1.5 rounded-full" style={{ background: g.team.color }} />
+                      {g.team.name} · {g.people.length}
+                    </div>
+                    {g.people.map((p) => {
+                      const r = rows.indexOf(p);
+                      let mins = 0, ot = 0, remote = 0, worked = 0;
+                      days.forEach((d) => {
+                        const a = cells.get(cellKey(p.id, d));
+                        if (a?.kind === "shift") { worked++; mins += workedMinutes(a, maps.templates); ot += overtimeMinutes(a); if (a.location === "remote") remote++; }
+                      });
+                      const pos = data.positions.find((x) => x.id === p.position_id);
+                      return (
+                        <div key={p.id} className="grid grid-cols-[220px_repeat(7,minmax(120px,1fr))_96px] border-b border-line last:border-b-0 hover:bg-surface-2/30">
+                          <div
+                            onContextMenu={() => setMenu({ type: "person", personId: p.id })}
+                            className="flex items-center gap-2.5 px-4"
+                          >
+                            <span className="grid size-7 shrink-0 place-items-center rounded-full text-[11px] font-semibold text-black/75" style={{ background: p.color }}>
+                              {p.display_name.slice(0, 1)}
+                            </span>
+                            <span className="min-w-0">
+                              <span className="block truncate text-[13px] font-medium">{p.display_name}</span>
+                              <span className="block truncate text-[11px] text-text-3">{pos?.name ?? "—"}</span>
+                            </span>
+                          </div>
+                          {days.map((d, c) => {
+                            const k = cellKey(p.id, d);
+                            const a = cells.get(k);
+                            const n = notes.get(k);
+                            return (
+                              <div
+                                key={d}
+                                role="gridcell"
+                                aria-selected={sel.has(k)}
+                                className={cn("border-l border-line", d === today && "bg-accent/[0.03]", editable && "cursor-cell")}
+                                onMouseDown={(e) => onCellDown(e, r, c)}
+                                onMouseEnter={() => onCellEnter(r, c)}
+                                onDoubleClick={() => editable && setEditor({ personId: p.id, date: d })}
+                                onContextMenu={() => onCellContext(r, c)}
+                              >
+                                <Cell
+                                  a={a}
+                                  selected={sel.has(k)}
+                                  active={!!active && active.r === r && active.c === c}
+                                  templates={maps.templates}
+                                  tags={maps.tags}
+                                  keys={maps.keys}
+                                  leaveTypes={maps.leaveTypes}
+                                  privateNote={n?.private}
+                                  publicNote={n?.public}
+                                  keyNotHeld={!!a?.key_id && !heldBy(data.holdings, a.key_id, p.id)}
+                                  justChanged={flash.has(k)}
+                                />
+                              </div>
+                            );
+                          })}
+                          <div className="flex flex-col justify-center border-l border-line px-3 text-[11px]">
+                            <span className="font-medium text-text">{hours(mins)} · {worked}d</span>
+                            <span className="text-text-3">
+                              {ot > 0 && <span className="text-warn">+{hours(ot)} OT </span>}
+                              {remote > 0 && <span>{remote} WFH</span>}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ))
+              )}
+            </div>
+          </CM.Trigger>
+
+          <CM.Portal>
+            <CM.Content className="menu-panel anim-pop" collisionPadding={8}>
+              {menu?.type === "cell" && (
+                <CellMenu
+                  count={selCount}
+                  data={data}
+                  templates={activeTemplates}
+                  onEdit={() => openEditorFor(active)}
+                  onTemplate={setTemplate}
+                  onKind={setKind}
+                  onKey={setKey}
+                  onTag={toggleTag}
+                  onLocation={setLocation}
+                  onCopy={copySel}
+                  onPaste={pasteSel}
+                  canPaste={!!clipboard.current}
+                  onClear={clearSel}
+                  onNote={() => openEditorFor(active)}
+                />
+              )}
+              {menu?.type === "person" && (() => {
+                const p = data.people.find((x) => x.id === menu.personId)!;
+                const keys = rowKeys(p.id);
+                return (
+                  <>
+                    <div className="menu-label">{p.full_name}</div>
+                    <CM.Item className="menu-item" onSelect={() => { setSel(new Set(keys)); const r = rows.indexOf(p); setAnchor({ r, c: 0 }); setActive({ r, c: 0 }); }}>
+                      <MousePointer2 size={14} /> Select week
+                    </CM.Item>
+                    <CM.Sub>
+                      <CM.SubTrigger className="menu-item"><Clock3 size={14} /> Fill week with<ChevronRight size={14} className="ml-auto" /></CM.SubTrigger>
+                      <CM.Portal>
+                        <CM.SubContent className="menu-panel anim-pop" sideOffset={4}>
+                          {activeTemplates.map((t) => (
+                            <CM.Item key={t.id} className="menu-item" onSelect={() => apply(keys.map((k) => { const { personId, date } = splitKey(k); const prev = cells.get(k); return { key: k, after: prev && prev.kind !== "shift" ? prev : { ...base(prev, personId, date), kind: "shift" as Kind, shift_template_id: t.id, segments: null } }; }))}>
+                              <span className="size-2 rounded-full" style={{ background: t.color }} />{t.code ? `${t.code} · ` : ""}{t.name}
+                            </CM.Item>
+                          ))}
+                          <div className="menu-label">Keeps days off and leave as they are</div>
+                        </CM.SubContent>
+                      </CM.Portal>
+                    </CM.Sub>
+                    <CM.Item className="menu-item" onSelect={() => fillEmptyOff(keys)}><CalendarOff size={14} /> Mark empty days off</CM.Item>
+                    {can(me, "people.manage") && <CM.Item className="menu-item" onSelect={() => router.push(`/people?edit=${p.id}`)}><Pencil size={14} /> Edit person</CM.Item>}
+                    <div className="menu-sep" />
+                    <CM.Item className="menu-item text-bad" onSelect={() => apply(keys.map((k) => ({ key: k, after: null })))}><Eraser size={14} /> Clear week</CM.Item>
+                  </>
+                );
+              })()}
+              {menu?.type === "day" && (() => {
+                const keys = dayKeys(menu.date);
+                return (
+                  <>
+                    <div className="menu-label">{format(parseISO(menu.date), "EEEE d MMM")}</div>
+                    <CM.Item className="menu-item" onSelect={() => { setSel(new Set(keys)); const c = days.indexOf(menu.date); setAnchor({ r: 0, c }); setActive({ r: 0, c }); }}>
+                      <MousePointer2 size={14} /> Select day
+                    </CM.Item>
+                    <CM.Item className="menu-item" onSelect={() => fillEmptyOff(keys)}><CalendarOff size={14} /> Mark empty cells off</CM.Item>
+                    <CM.Item
+                      className="menu-item"
+                      disabled={menu.date === days[6]}
+                      onSelect={() => {
+                        const next = iso(addDays(parseISO(menu.date), 1));
+                        apply(rows.map((p) => { const a = cells.get(cellKey(p.id, menu.date)); return { key: cellKey(p.id, next), after: a ? { ...a, id: undefined, date: next } : null }; }));
+                      }}
+                    >
+                      <Copy size={14} /> Copy to next day
+                    </CM.Item>
+                    <div className="menu-sep" />
+                    <CM.Item className="menu-item text-bad" onSelect={() => apply(keys.map((k) => ({ key: k, after: null })))}><Eraser size={14} /> Clear day</CM.Item>
+                  </>
+                );
+              })()}
+            </CM.Content>
+          </CM.Portal>
+        </CM.Root>
+
+        {editable && (
+          <p className="mt-3 text-[11px] text-text-3">
+            Drag to select · Shift-click to extend · Ctrl-click to add · Double-click or Enter to edit · 1–9 shifts · O off · L leave · S sick · P pending · R remote · Ctrl+C / Ctrl+V · Ctrl+Z
+          </p>
+        )}
+
+        <CellEditor
+          open={!!editor}
+          onOpenChange={(o) => !o && setEditor(null)}
+          person={editorPerson}
+          date={editor?.date ?? days[0]}
+          current={editor ? cells.get(cellKey(editor.personId, editor.date)) : undefined}
+          notes={{ private: (editor && notes.get(cellKey(editor.personId, editor.date))?.private) || "", public: (editor && notes.get(cellKey(editor.personId, editor.date))?.public) || "" }}
+          data={data}
+          canPrivate={canPrivate}
+          onSave={saveEditor}
+          workspaceId={workspace.id}
+          count={editor && sel.has(cellKey(editor.personId, editor.date)) ? sel.size : 1}
+        />
+
+        <Modal
+          open={copyOpen}
+          onOpenChange={setCopyOpen}
+          title="Copy last week"
+          description={`Copies ${format(parseISO(iso(addDays(parseISO(days[0]), -7))), "d MMM")} – ${format(parseISO(iso(addDays(parseISO(days[6]), -7))), "d MMM")} into this week for the ${rows.length} people in view. You can undo it.`}
+          footer={
+            <>
+              <Button variant="ghost" onClick={() => setCopyOpen(false)}>Cancel</Button>
+              <Button onClick={() => copyLastWeek("empty")}>Fill empty cells only</Button>
+              <Button variant="primary" onClick={() => copyLastWeek("all")}>Replace everything</Button>
+            </>
+          }
+        />
+      </div>
+    </Tooltip.Provider>
+  );
+}
+
+function CellMenu({
+  count, data, templates, onEdit, onTemplate, onKind, onKey, onTag, onLocation, onCopy, onPaste, canPaste, onClear, onNote,
+}: {
+  count: number;
+  data: NonNullable<ReturnType<typeof useWorkspaceData>["data"]>;
+  templates: NonNullable<ReturnType<typeof useWorkspaceData>["data"]>["templates"];
+  onEdit: () => void; onTemplate: (id: string) => void; onKind: (k: Kind, lt?: string) => void; onKey: (id: string | null) => void;
+  onTag: (id: string) => void; onLocation: (l: "onsite" | "remote") => void; onCopy: () => void; onPaste: () => void;
+  canPaste: boolean; onClear: () => void; onNote: () => void;
+}) {
+  const cats = data.categories.filter((c) => !c.archived);
+  const sub = (label: React.ReactNode, icon: React.ReactNode, children: React.ReactNode) => (
+    <CM.Sub>
+      <CM.SubTrigger className="menu-item">{icon}{label}<ChevronRight size={14} className="ml-auto text-text-3" /></CM.SubTrigger>
+      <CM.Portal>
+        <CM.SubContent className="menu-panel anim-pop" sideOffset={4} collisionPadding={8}>{children}</CM.SubContent>
+      </CM.Portal>
+    </CM.Sub>
+  );
+  return (
+    <>
+      <div className="menu-label">{count > 1 ? `${count} cells` : "Cell"}</div>
+      <CM.Item className="menu-item" onSelect={onEdit}><Pencil size={14} /> {count > 1 ? "Edit selected…" : "Edit…"}<span className="kbd">Enter</span></CM.Item>
+      <div className="menu-sep" />
+      {cats.map((c) => {
+        const items = templates.filter((t) => t.category_id === c.id);
+        if (!items.length) return null;
+        return (
+          <div key={c.id}>
+            {sub(c.name, <span className="size-2 rounded-full" style={{ background: c.color }} />,
+              items.map((t) => (
+                <CM.Item key={t.id} className="menu-item" onSelect={() => onTemplate(t.id)}>
+                  <span className="size-2 rounded-full" style={{ background: t.color }} />
+                  {t.code ? `${t.code} · ${t.name}` : t.name}
+                  {t.requires_key && <KeyRound size={11} className="text-text-3" />}
+                  <span className="kbd">{templates.indexOf(t) < 9 ? templates.indexOf(t) + 1 : ""}</span>
+                </CM.Item>
+              )))}
+          </div>
+        );
+      })}
+      {templates.some((t) => !t.category_id) && sub("Other shifts", <Clock3 size={14} />, templates.filter((t) => !t.category_id).map((t) => (
+        <CM.Item key={t.id} className="menu-item" onSelect={() => onTemplate(t.id)}>{t.name}</CM.Item>
+      )))}
+      <CM.Item className="menu-item" onSelect={onEdit}><Clock3 size={14} /> Custom or split shift…</CM.Item>
+      <div className="menu-sep" />
+      <CM.Item className="menu-item" onSelect={() => onKind("off")}><CalendarOff size={14} /> Day off<span className="kbd">O</span></CM.Item>
+      {sub("Leave", <Plane size={14} />, data.leaveTypes.filter((l) => !l.archived && l.kind !== "sick").map((l) => (
+        <CM.Item key={l.id} className="menu-item" onSelect={() => onKind("leave", l.id)}><span className="size-2 rounded-full" style={{ background: l.color }} />{l.name}</CM.Item>
+      )))}
+      <CM.Item className="menu-item" onSelect={() => onKind("sick")}><Thermometer size={14} /> Sick leave<span className="kbd">S</span></CM.Item>
+      {sub("Pending leave", <Hourglass size={14} />, data.leaveTypes.filter((l) => !l.archived && l.kind !== "sick").map((l) => (
+        <CM.Item key={l.id} className="menu-item" onSelect={() => onKind("pending_leave", l.id)}><span className="size-2 rounded-full" style={{ background: l.color }} />{l.name}</CM.Item>
+      )))}
+      <div className="menu-sep" />
+      {sub("Key", <KeyRound size={14} />, (
+        <>
+          {data.keys.filter((k) => !k.archived).map((k) => (
+            <CM.Item key={k.id} className="menu-item" onSelect={() => onKey(k.id)}><KeyRound size={13} style={{ color: k.color }} />{k.name}</CM.Item>
+          ))}
+          <div className="menu-sep" />
+          <CM.Item className="menu-item" onSelect={() => onKey(null)}>Remove key</CM.Item>
+        </>
+      ))}
+      {sub("Tags", <TagIcon size={14} />, data.tags.filter((t) => !t.archived).map((t) => (
+        <CM.Item key={t.id} className="menu-item" onSelect={(e) => { e.preventDefault(); onTag(t.id); }}>
+          <span className="size-2 rounded-full" style={{ background: t.color }} />{t.name}
+        </CM.Item>
+      )))}
+      {sub("Location", <Building2 size={14} />, (
+        <>
+          <CM.Item className="menu-item" onSelect={() => onLocation("onsite")}><Building2 size={13} /> On site<span className="kbd">W</span></CM.Item>
+          <CM.Item className="menu-item" onSelect={() => onLocation("remote")}><Home size={13} /> Remote<span className="kbd">R</span></CM.Item>
+        </>
+      ))}
+      <CM.Item className="menu-item" onSelect={onNote}><StickyNote size={14} /> Add note…</CM.Item>
+      <div className="menu-sep" />
+      <CM.Item className="menu-item" onSelect={onCopy}><Copy size={14} /> Copy<span className="kbd">Ctrl C</span></CM.Item>
+      <CM.Item className="menu-item" disabled={!canPaste} onSelect={onPaste}><ClipboardPaste size={14} /> Paste<span className="kbd">Ctrl V</span></CM.Item>
+      <CM.Item className="menu-item text-bad" onSelect={onClear}><Eraser size={14} /> Clear<span className="kbd">Del</span></CM.Item>
+    </>
+  );
+}
+
+function BoardSkeleton() {
+  return (
+    <div className="px-6 pt-5">
+      <Skeleton className="h-8 w-72" />
+      <Skeleton className="mt-5 h-9 w-96" />
+      <div className="mt-4 grid gap-2">{Array.from({ length: 10 }).map((_, i) => <Skeleton key={i} className="h-11" />)}</div>
+    </div>
+  );
+}
+

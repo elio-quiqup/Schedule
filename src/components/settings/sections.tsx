@@ -1,0 +1,653 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import * as CM from "@radix-ui/react-context-menu";
+import { toast } from "sonner";
+import { Archive, ArchiveRestore, Plus, Pencil, KeyRound, Trash2, Lock, Check, Info } from "lucide-react";
+import { useApp } from "../app-context";
+import { Button, Card, ColorPicker, Field, Input, Segmented, Sheet, Switch } from "../ui";
+import { supabase } from "@/lib/supabase/client";
+import type { WorkspaceData } from "@/lib/use-workspace-data";
+import { PERMISSIONS, type Segment, type ShiftTemplate } from "@/lib/types";
+import { fmtSeg, hours, segMinutes } from "@/lib/time";
+import { alpha } from "../schedule/logic";
+import { cn } from "@/lib/cn";
+
+type P = { data: WorkspaceData; reload: () => void };
+
+async function update(table: string, id: string, patch: Record<string, unknown>, quiet = true) {
+  const { error } = await supabase().from(table).update(patch).eq("id", id);
+  if (error) { toast.error("Couldn't save", { description: error.message }); return false; }
+  if (!quiet) toast.success("Saved");
+  return true;
+}
+async function insert(table: string, row: Record<string, unknown>) {
+  const { data, error } = await supabase().from(table).insert(row).select().single();
+  if (error) { toast.error("Couldn't add", { description: error.message }); return null; }
+  return data;
+}
+
+/** Text input that saves when you leave it, with a quiet tick on success. */
+function InlineText({ value, onSave, placeholder, className }: { value: string; onSave: (v: string) => Promise<boolean>; placeholder?: string; className?: string }) {
+  const [v, setV] = useState(value);
+  const [ok, setOk] = useState(false);
+  useEffect(() => setV(value), [value]);
+  return (
+    <span className={cn("relative block", className)}>
+      <input
+        value={v}
+        placeholder={placeholder}
+        onChange={(e) => setV(e.target.value)}
+        onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); if (e.key === "Escape") { setV(value); (e.target as HTMLInputElement).blur(); } }}
+        onBlur={async () => {
+          if (v === value) return;
+          if (await onSave(v)) { setOk(true); setTimeout(() => setOk(false), 1100); } else setV(value);
+        }}
+        className="h-9 w-full rounded-lg border border-transparent bg-transparent px-2 text-[13px] outline-none transition-colors placeholder:text-text-3 hover:border-line focus:border-accent/60 focus:bg-surface-2"
+      />
+      {ok && <Check size={13} className="anim-pop absolute right-2 top-2.5 text-ok" data-state="open" />}
+    </span>
+  );
+}
+
+function RowMenu({ children, archived, onArchive, onEdit, label }: { children: React.ReactNode; archived?: boolean; onArchive?: () => void; onEdit?: () => void; label: string }) {
+  return (
+    <CM.Root>
+      <CM.Trigger asChild>{children}</CM.Trigger>
+      <CM.Portal>
+        <CM.Content className="menu-panel anim-pop">
+          <div className="menu-label">{label}</div>
+          {onEdit && <CM.Item className="menu-item" onSelect={onEdit}><Pencil size={14} /> Edit</CM.Item>}
+          {onArchive && (
+            <CM.Item className={cn("menu-item", !archived && "text-bad")} onSelect={onArchive}>
+              {archived ? <><ArchiveRestore size={14} /> Restore</> : <><Archive size={14} /> Archive</>}
+            </CM.Item>
+          )}
+        </CM.Content>
+      </CM.Portal>
+    </CM.Root>
+  );
+}
+
+/** Name + colour (+ description) list used by teams, tags, keys, categories. */
+function SimpleList({
+  table, rows, reload, scope, withDescription, addLabel, empty,
+}: {
+  table: string; rows: { id: string; name: string; color: string; description?: string | null; archived: boolean; sort: number }[];
+  reload: () => void; scope: Record<string, unknown>; withDescription?: boolean; addLabel: string; empty: string;
+}) {
+  const [showArchived, setShowArchived] = useState(false);
+  const shown = rows.filter((r) => showArchived || !r.archived);
+  return (
+    <div>
+      <div className="divide-y divide-line rounded-xl border border-line">
+        {shown.length === 0 && <p className="px-4 py-6 text-center text-[13px] text-text-3">{empty}</p>}
+        {shown.map((r) => (
+          <RowMenu key={r.id} label={r.name} archived={r.archived} onArchive={async () => { if (await update(table, r.id, { archived: !r.archived })) { toast.success(r.archived ? `${r.name} restored` : `${r.name} archived`, { description: r.archived ? undefined : "Past schedules keep it." }); reload(); } }}>
+            <div className={cn("group flex items-center gap-2 px-3 py-1.5", r.archived && "opacity-50")}>
+              <ColorPicker value={r.color} onChange={async (c) => { if (await update(table, r.id, { color: c })) reload(); }} />
+              <InlineText value={r.name} onSave={async (v) => { const ok = v.trim() ? await update(table, r.id, { name: v.trim() }) : false; if (ok) reload(); return ok; }} className="w-56" />
+              {withDescription && (
+                <InlineText value={r.description ?? ""} placeholder="Add a description" onSave={async (v) => { const ok = await update(table, r.id, { description: v.trim() || null }); if (ok) reload(); return ok; }} className="flex-1 text-text-2" />
+              )}
+              <button
+                aria-label={r.archived ? "Restore" : "Archive"}
+                onClick={async () => { if (await update(table, r.id, { archived: !r.archived })) { toast.success(r.archived ? "Restored" : "Archived"); reload(); } }}
+                className="press ml-auto grid size-8 place-items-center rounded-lg text-text-3 opacity-0 hover:bg-surface-2 hover:text-text group-hover:opacity-100"
+              >
+                {r.archived ? <ArchiveRestore size={14} /> : <Archive size={14} />}
+              </button>
+            </div>
+          </RowMenu>
+        ))}
+      </div>
+      <div className="mt-3 flex items-center gap-3">
+        <Button size="sm" onClick={async () => { const r = await insert(table, { ...scope, name: "New", sort: rows.length }); if (r) { toast.success("Added. Rename it inline."); reload(); } }}>
+          <Plus size={14} /> {addLabel}
+        </Button>
+        {rows.some((r) => r.archived) && (
+          <label className="flex items-center gap-2 text-[12px] text-text-3">Show archived <Switch checked={showArchived} onChange={setShowArchived} /></label>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ───────────────── Organization ─────────────────
+export function OrganizationSection({ data, reload }: P) {
+  const { me, workspaces } = useApp();
+  const [org, setOrg] = useState<{ id: string; name: string; allowed_email_domains: string[]; is_test: boolean } | null>(null);
+  useEffect(() => { supabase().from("organizations").select("*").single().then(({ data: o }: { data: typeof org }) => setOrg(o)); }, []);
+  return (
+    <div className="grid gap-5">
+      <Card title="Organization" description="The company. Workspaces, roles and leave types belong to it.">
+        {org && (
+          <div className="grid max-w-lg gap-4">
+            <Field label="Name"><InlineText value={org.name} onSave={(v) => update("organizations", org.id, { name: v.trim() }, false)} /></Field>
+            <Field label="Who can sign in" hint="Email domains, separated by commas. Google sign-in from any other domain is refused.">
+              <InlineText value={org.allowed_email_domains.join(", ")} onSave={(v) => update("organizations", org.id, { allowed_email_domains: v.split(",").map((x) => x.trim().toLowerCase()).filter(Boolean) }, false)} />
+            </Field>
+            {org.is_test && <p className="rounded-lg bg-warn/10 px-3 py-2 text-[12px] text-warn">This is a test organization. The real one is set up separately.</p>}
+          </div>
+        )}
+      </Card>
+      <Card title="Workspaces" description="A site or office. Each keeps its own timezone, shifts, keys and rules.">
+        <div className="divide-y divide-line rounded-xl border border-line">
+          {workspaces.map((w) => (
+            <div key={w.id} className="flex items-center gap-2 px-3 py-1.5">
+              <InlineText value={w.name} onSave={(v) => update("workspaces", w.id, { name: v.trim() })} className="w-56" />
+              <InlineText value={w.timezone} onSave={(v) => update("workspaces", w.id, { timezone: v.trim() })} className="w-56 text-text-2" />
+              <span className="ml-auto text-[11px] text-text-3">{data.people.filter((p) => p.workspace_id === w.id).length} people</span>
+            </div>
+          ))}
+        </div>
+        <Button size="sm" className="mt-3" onClick={async () => { const r = await insert("workspaces", { org_id: me.org_id, name: "New workspace", timezone: "Asia/Dubai", sort: workspaces.length }); if (r) { toast.success("Workspace added", { description: "Reload the page to switch to it." }); reload(); } }}>
+          <Plus size={14} /> Add workspace
+        </Button>
+      </Card>
+    </div>
+  );
+}
+
+// ───────────────── Teams ─────────────────
+export function TeamsSection({ data, reload }: P) {
+  const { workspace } = useApp();
+  return (
+    <Card title="Teams" description="Groups inside this workspace. Each team has its own shifts, staffing and coverage.">
+      <SimpleList table="teams" rows={data.teams} reload={reload} scope={{ workspace_id: workspace.id }} addLabel="Add team" empty="No teams yet." />
+    </Card>
+  );
+}
+
+// ───────────────── Roles & positions ─────────────────
+export function RolesSection({ data, reload }: P) {
+  const { me } = useApp();
+  return (
+    <div className="grid gap-5">
+      <Card title="Roles" description="What someone is allowed to do. Tick the permissions for each role.">
+        <div className="grid gap-3">
+          {data.roles.map((r) => (
+            <div key={r.id} className="rounded-xl border border-line p-3">
+              <div className="flex items-center gap-2">
+                <InlineText value={r.name} onSave={async (v) => { const ok = await update("roles", r.id, { name: v.trim() }); if (ok) reload(); return ok; }} className="w-56 font-medium" />
+                <span className="text-[11px] text-text-3">{data.people.filter((p) => p.role_id === r.id).length} people</span>
+                {r.is_system && <span className="ml-auto flex items-center gap-1 text-[11px] text-text-3"><Lock size={11} /> Full access, can&apos;t be changed</span>}
+              </div>
+              {!r.is_system && (
+                <div className="mt-2 grid grid-cols-2 gap-1.5 lg:grid-cols-3">
+                  {PERMISSIONS.map((p) => {
+                    const on = r.permissions.includes(p.key);
+                    return (
+                      <button
+                        key={p.key}
+                        onClick={async () => { if (await update("roles", r.id, { permissions: on ? r.permissions.filter((x) => x !== p.key) : [...r.permissions, p.key] })) reload(); }}
+                        className={cn("press flex items-start gap-2 rounded-lg px-2.5 py-2 text-left", on ? "bg-accent/10" : "bg-surface-2 hover:bg-surface-3")}
+                      >
+                        <span className={cn("mt-0.5 grid size-4 shrink-0 place-items-center rounded border", on ? "border-accent bg-accent text-accent-ink" : "border-line-strong")}>{on && <Check size={11} />}</span>
+                        <span>
+                          <span className="block text-[12px] font-medium">{p.label}</span>
+                          <span className="block text-[11px] text-text-3">{p.hint}</span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+        <Button size="sm" className="mt-3" onClick={async () => { if (await insert("roles", { org_id: me.org_id, name: "New role", level: 20, permissions: [] })) reload(); }}>
+          <Plus size={14} /> Add role
+        </Button>
+      </Card>
+      <Card title="Positions" description="Job titles. They describe someone, they don't change what they can do.">
+        <div className="divide-y divide-line rounded-xl border border-line">
+          {data.positions.map((p) => (
+            <div key={p.id} className="flex items-center gap-2 px-3 py-1.5">
+              <InlineText value={p.name} onSave={async (v) => { const ok = await update("positions", p.id, { name: v.trim() }); if (ok) reload(); return ok; }} className="w-72" />
+              <span className="ml-auto text-[11px] text-text-3">{data.people.filter((x) => x.position_id === p.id).length} people</span>
+            </div>
+          ))}
+        </div>
+        <Button size="sm" className="mt-3" onClick={async () => { if (await insert("positions", { org_id: me.org_id, name: "New position", sort: data.positions.length })) reload(); }}>
+          <Plus size={14} /> Add position
+        </Button>
+      </Card>
+    </div>
+  );
+}
+
+// ───────────────── Shifts ─────────────────
+export function ShiftsSection({ data, reload }: P) {
+  const { workspace } = useApp();
+  const [edit, setEdit] = useState<Partial<ShiftTemplate> | null>(null);
+  const [saving, setSaving] = useState(false);
+  const cats = data.categories.filter((c) => !c.archived);
+
+  async function saveTemplate() {
+    if (!edit) return;
+    const segs = (edit.segments ?? []).filter((s) => s.start && s.end);
+    if (!edit.name?.trim()) { toast.error("Give the shift a name"); return; }
+    if (!segs.length) { toast.error("Add at least one start and end time"); return; }
+    setSaving(true);
+    const row = {
+      workspace_id: workspace.id, category_id: edit.category_id ?? null, name: edit.name.trim(), code: edit.code?.trim() || null,
+      segments: segs, break_minutes: edit.break_minutes ?? 30, color: edit.color ?? "#8a8a8a",
+      requires_key: !!edit.requires_key, required_key_ids: edit.requires_key ? edit.required_key_ids ?? [] : [],
+      sort: edit.sort ?? data.templates.length, archived: !!edit.archived,
+    };
+    const ok = edit.id ? await update("shift_templates", edit.id, row) : !!(await insert("shift_templates", row));
+    setSaving(false);
+    if (ok) { toast.success(edit.id ? "Shift saved" : "Shift added"); setEdit(null); reload(); }
+  }
+
+  const autoName = (segs: Segment[]) => segs.map(fmtSeg).join(" + ");
+
+  return (
+    <div className="grid gap-5">
+      <Card title="Shift categories" description="Groups for your shifts, like Standard or CB. Each has a colour.">
+        <SimpleList table="shift_categories" rows={data.categories} reload={reload} scope={{ workspace_id: workspace.id }} addLabel="Add category" empty="No categories yet." />
+      </Card>
+
+      <Card
+        title="Shifts"
+        description="The shifts you schedule. Use two parts for a split shift. Mark the shifts that need someone with a key."
+        actions={<Button size="sm" variant="primary" onClick={() => setEdit({ segments: [{ start: "09:00", end: "18:00" }], break_minutes: 30, color: "#6f9fd8", category_id: cats[0]?.id })}><Plus size={14} /> Add shift</Button>}
+      >
+        <div className="grid gap-4">
+          {[...cats, { id: null as string | null, name: "No category", color: "#8a8a8a" }].map((c) => {
+            const items = data.templates.filter((t) => t.category_id === c.id);
+            if (!items.length) return null;
+            return (
+              <div key={c.id ?? "none"}>
+                <div className="mb-1.5 flex items-center gap-1.5 text-[12px] font-medium text-text-2"><span className="size-2 rounded-full" style={{ background: c.color }} />{c.name}</div>
+                <div className="divide-y divide-line rounded-xl border border-line">
+                  {items.map((t) => (
+                    <RowMenu key={t.id} label={t.name} archived={t.archived} onEdit={() => setEdit({ ...t })} onArchive={async () => { if (await update("shift_templates", t.id, { archived: !t.archived })) { toast.success(t.archived ? "Restored" : "Archived"); reload(); } }}>
+                      <button onClick={() => setEdit({ ...t })} className={cn("flex w-full items-center gap-3 px-3 py-2.5 text-left hover:bg-surface-2/50", t.archived && "opacity-45")}>
+                        <span className="grid h-8 min-w-8 place-items-center rounded-lg px-2 text-[11px] font-semibold" style={{ background: alpha(t.color, 0.22), color: t.color }}>{t.code ?? <span className="size-2.5 rounded-full" style={{ background: t.color }} />}</span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-[13px] font-medium">{t.name}</span>
+                          <span className="block text-[11px] text-text-3">
+                            {t.segments.map(fmtSeg).join(" + ")} · {t.break_minutes} min break · {hours(t.segments.reduce((s, x) => s + segMinutes(x), 0) - (t.segments.length > 1 ? 0 : t.break_minutes))} paid
+                            {t.segments.length > 1 && " · split"}
+                          </span>
+                        </span>
+                        {t.requires_key && (
+                          <span className="flex items-center gap-1 rounded-full bg-surface-2 px-2 py-1 text-[11px] text-text-2">
+                            <KeyRound size={11} />
+                            {t.required_key_ids.length ? t.required_key_ids.map((id) => data.keys.find((k) => k.id === id)?.name).join(" / ") : "Any key"}
+                          </span>
+                        )}
+                        {t.archived && <span className="text-[11px] text-text-3">Archived</span>}
+                      </button>
+                    </RowMenu>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </Card>
+
+      <Card title="Team shifts" description="The shifts each team works and can ask for. Pick none to allow every shift.">
+        <div className="grid gap-3">
+          {data.teams.filter((t) => !t.archived).map((team) => (
+            <div key={team.id}>
+              <div className="mb-1.5 text-[12px] font-medium">{team.name}</div>
+              <div className="flex flex-wrap gap-1.5">
+                {data.templates.filter((t) => !t.archived).map((t) => {
+                  const on = data.teamShifts.some((x) => x.team_id === team.id && x.shift_template_id === t.id);
+                  return (
+                    <button
+                      key={t.id}
+                      onClick={async () => {
+                        const sb = supabase();
+                        const { error } = on
+                          ? await sb.from("team_shifts").delete().eq("team_id", team.id).eq("shift_template_id", t.id)
+                          : await sb.from("team_shifts").insert({ team_id: team.id, shift_template_id: t.id });
+                        if (error) toast.error("Couldn't save", { description: error.message }); else reload();
+                      }}
+                      className="press flex h-8 items-center gap-1.5 rounded-full px-3 text-[12px]"
+                      style={on ? { background: alpha(t.color, 0.22), boxShadow: `inset 0 0 0 1px ${t.color}` } : { background: "var(--surface-2)", color: "var(--text-3)" }}
+                    >
+                      {on && <Check size={12} />}{t.code ?? t.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+      </Card>
+
+      <Sheet
+        open={!!edit}
+        onOpenChange={(o) => !o && setEdit(null)}
+        title={edit?.id ? "Edit shift" : "New shift"}
+        footer={<><Button variant="primary" loading={saving} onClick={saveTemplate}>Save shift</Button><Button variant="ghost" onClick={() => setEdit(null)}>Cancel</Button></>}
+      >
+        {edit && (
+          <div className="grid gap-4">
+            <div className="flex items-end gap-3">
+              <Field label="Name" className="flex-1">
+                <Input value={edit.name ?? ""} onChange={(e) => setEdit({ ...edit, name: e.target.value })} placeholder={autoName(edit.segments ?? [])} autoFocus />
+              </Field>
+              <ColorPicker value={edit.color ?? "#8a8a8a"} onChange={(c) => setEdit({ ...edit, color: c })} />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Short code" hint="Shows on the grid, e.g. CB1"><Input value={edit.code ?? ""} onChange={(e) => setEdit({ ...edit, code: e.target.value })} maxLength={6} /></Field>
+              <Field label="Category">
+                <select value={edit.category_id ?? ""} onChange={(e) => setEdit({ ...edit, category_id: e.target.value || null })} className="h-10 rounded-xl border border-line bg-surface-2 px-3 text-[13px]">
+                  <option value="">No category</option>
+                  {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+              </Field>
+            </div>
+            <div className="grid gap-2 rounded-xl bg-surface-2 p-3">
+              {(edit.segments ?? []).map((s, i) => (
+                <div key={i} className="flex items-end gap-2">
+                  <Field label={i === 0 ? "Start" : `Part ${i + 1} start`} className="flex-1">
+                    <input type="time" value={s.start} onChange={(e) => { const n = [...edit.segments!]; n[i] = { ...s, start: e.target.value }; setEdit({ ...edit, segments: n }); }} className="h-9 rounded-lg border border-line bg-surface px-2 text-[13px]" />
+                  </Field>
+                  <Field label="End" className="flex-1">
+                    <input type="time" value={s.end} onChange={(e) => { const n = [...edit.segments!]; n[i] = { ...s, end: e.target.value }; setEdit({ ...edit, segments: n }); }} className="h-9 rounded-lg border border-line bg-surface px-2 text-[13px]" />
+                  </Field>
+                  {(edit.segments?.length ?? 0) > 1 && (
+                    <button aria-label="Remove part" onClick={() => setEdit({ ...edit, segments: edit.segments!.filter((_, j) => j !== i) })} className="press grid size-9 place-items-center rounded-lg text-text-3 hover:text-bad"><Trash2 size={14} /></button>
+                  )}
+                </div>
+              ))}
+              <button onClick={() => setEdit({ ...edit, segments: [...(edit.segments ?? []), { start: "17:00", end: "21:00" }] })} className="press flex w-fit items-center gap-1 text-[12px] font-medium text-accent">
+                <Plus size={13} /> Add a part (split shift)
+              </button>
+            </div>
+            <Field label="Break (minutes)" hint="Taken off paid hours. Split shifts ignore it: the gap is the break.">
+              <Input type="number" min={0} value={edit.break_minutes ?? 30} onChange={(e) => setEdit({ ...edit, break_minutes: Number(e.target.value) })} />
+            </Field>
+            <div className="rounded-xl border border-line p-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <div className="text-[13px] font-medium">Needs a key holder</div>
+                  <div className="text-[11px] text-text-3">The schedule flags any day this shift runs without someone carrying the key.</div>
+                </div>
+                <Switch checked={!!edit.requires_key} onChange={(v) => setEdit({ ...edit, requires_key: v })} label="Needs a key holder" />
+              </div>
+              {edit.requires_key && (
+                <div className="anim-rise mt-3 flex flex-wrap gap-1.5">
+                  <span className="w-full text-[11px] text-text-3">Which key? Pick none to accept any key.</span>
+                  {data.keys.filter((k) => !k.archived).map((k) => {
+                    const on = edit.required_key_ids?.includes(k.id);
+                    return (
+                      <button
+                        key={k.id}
+                        onClick={() => setEdit({ ...edit, required_key_ids: on ? edit.required_key_ids!.filter((x) => x !== k.id) : [...(edit.required_key_ids ?? []), k.id] })}
+                        className="press flex h-8 items-center gap-1.5 rounded-full px-3 text-[12px]"
+                        style={{ background: alpha(k.color, on ? 0.28 : 0.1), boxShadow: on ? `inset 0 0 0 1.5px ${k.color}` : undefined }}
+                      >
+                        <KeyRound size={12} style={{ color: k.color }} />{k.name}{on && <Check size={12} />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </Sheet>
+    </div>
+  );
+}
+
+// ───────────────── Tags & Keys ─────────────────
+export function TagsSection({ data, reload }: P) {
+  const { workspace } = useApp();
+  return (
+    <Card title="Tags" description="Extra labels for a shift, like Training or KSA. They show as small dots on the cell.">
+      <SimpleList table="tags" rows={data.tags} reload={reload} scope={{ workspace_id: workspace.id }} withDescription addLabel="Add tag" empty="No tags yet." />
+    </Card>
+  );
+}
+export function KeysSection({ data, reload }: P) {
+  const { workspace } = useApp();
+  return (
+    <Card title="Keys" description="Office keys. People claim the ones they hold on the Keys page, and every change is logged. To flag shifts that need a key, edit the shift in Shifts and categories.">
+      <SimpleList table="office_keys" rows={data.keys} reload={reload} scope={{ workspace_id: workspace.id, color: "#e0a458" }} withDescription addLabel="Add key" empty="No keys yet." />
+    </Card>
+  );
+}
+
+// ───────────────── Leave types ─────────────────
+export function LeaveSection({ data, reload }: P) {
+  const { me } = useApp();
+  return (
+    <Card title="Leave types" description="Used for leave, sick leave and pending leave on the schedule.">
+      <div className="divide-y divide-line rounded-xl border border-line">
+        {data.leaveTypes.map((l) => (
+          <RowMenu key={l.id} label={l.name} archived={l.archived} onArchive={async () => { if (await update("leave_types", l.id, { archived: !l.archived })) reload(); }}>
+            <div className={cn("flex flex-wrap items-center gap-2 px-3 py-2", l.archived && "opacity-50")}>
+              <ColorPicker value={l.color} onChange={async (c) => { if (await update("leave_types", l.id, { color: c })) reload(); }} />
+              <InlineText value={l.name} onSave={async (v) => { const ok = await update("leave_types", l.id, { name: v.trim() }); if (ok) reload(); return ok; }} className="w-44" />
+              <InlineText value={l.code} onSave={async (v) => { const ok = await update("leave_types", l.id, { code: v.trim() }); if (ok) reload(); return ok; }} className="w-16 text-text-2" />
+              <select value={l.kind} onChange={async (e) => { if (await update("leave_types", l.id, { kind: e.target.value })) reload(); }} className="h-8 rounded-lg border border-line bg-surface-2 px-2 text-[12px]">
+                <option value="leave">Leave</option><option value="sick">Sick</option><option value="other">Other</option>
+              </select>
+              <label className="flex items-center gap-1.5 text-[12px] text-text-2">Paid <Switch checked={l.paid} onChange={async (v) => { if (await update("leave_types", l.id, { paid: v })) reload(); }} /></label>
+              <label className="flex items-center gap-1.5 text-[12px] text-text-2">Needs approval <Switch checked={l.requires_approval} onChange={async (v) => { if (await update("leave_types", l.id, { requires_approval: v })) reload(); }} /></label>
+              <label className="ml-auto flex items-center gap-1.5 text-[12px] text-text-2">
+                Days / year
+                <InlineText value={l.yearly_allowance?.toString() ?? ""} placeholder="—" onSave={async (v) => { const ok = await update("leave_types", l.id, { yearly_allowance: v ? Number(v) : null }); if (ok) reload(); return ok; }} className="w-16" />
+              </label>
+            </div>
+          </RowMenu>
+        ))}
+      </div>
+      <Button size="sm" className="mt-3" onClick={async () => { if (await insert("leave_types", { org_id: me.org_id, name: "New leave type", code: "NL", sort: data.leaveTypes.length })) reload(); }}>
+        <Plus size={14} /> Add leave type
+      </Button>
+    </Card>
+  );
+}
+
+// ───────────────── Staffing & coverage ─────────────────
+const COLS: { wd: number | null; label: string }[] = [
+  { wd: null, label: "Every day" }, { wd: 1, label: "Mon" }, { wd: 2, label: "Tue" }, { wd: 3, label: "Wed" },
+  { wd: 4, label: "Thu" }, { wd: 5, label: "Fri" }, { wd: 6, label: "Sat" }, { wd: 0, label: "Sun" },
+];
+
+function NumCell({ value, placeholder, onSave }: { value: number | null | undefined; placeholder: string; onSave: (v: number | null) => Promise<boolean> }) {
+  const [v, setV] = useState(value?.toString() ?? "");
+  const [state, setState] = useState<"idle" | "ok" | "bad">("idle");
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => setV(value?.toString() ?? ""), [value]);
+  return (
+    <input
+      ref={ref}
+      inputMode="numeric"
+      value={v}
+      placeholder={placeholder}
+      onChange={(e) => setV(e.target.value.replace(/[^0-9]/g, ""))}
+      onKeyDown={(e) => e.key === "Enter" && ref.current?.blur()}
+      onBlur={async () => {
+        if (v === (value?.toString() ?? "")) return;
+        const ok = await onSave(v === "" ? null : Number(v));
+        setState(ok ? "ok" : "bad");
+        setTimeout(() => setState("idle"), 900);
+      }}
+      className={cn(
+        "h-8 w-full rounded-lg border bg-surface-2 text-center text-[13px] outline-none transition-colors placeholder:text-text-3 focus:border-accent/60",
+        state === "ok" ? "border-ok/60" : state === "bad" ? "anim-shake border-bad/60" : "border-line",
+      )}
+    />
+  );
+}
+
+export function StaffingSection({ data, reload }: P) {
+  const teams = data.teams.filter((t) => !t.archived);
+  const [team, setTeam] = useState(teams[0]?.id ?? "");
+  const allowed = data.teamShifts.filter((x) => x.team_id === team).map((x) => x.shift_template_id);
+  const tpls = data.templates.filter((t) => !t.archived && (allowed.length === 0 || allowed.includes(t.id)));
+
+  async function saveRule(tplId: string, wd: number | null, field: "min_people" | "max_people", val: number | null) {
+    const existing = data.staffing.find((r) => r.team_id === team && r.shift_template_id === tplId && r.weekday === wd);
+    const next = { min_people: existing?.min_people ?? null, max_people: existing?.max_people ?? null, [field]: val };
+    const sb = supabase();
+    const res = next.min_people == null && next.max_people == null
+      ? existing ? await sb.from("staffing_rules").delete().eq("id", existing.id) : { error: null }
+      : existing ? await sb.from("staffing_rules").update(next).eq("id", existing.id)
+      : await sb.from("staffing_rules").insert({ team_id: team, shift_template_id: tplId, weekday: wd, ...next });
+    if (res.error) { toast.error("Couldn't save", { description: res.error.message }); return false; }
+    reload();
+    return true;
+  }
+  async function saveCoverage(teamId: string, wd: number, val: number | null) {
+    const { error } = await supabase().from("coverage_rules").upsert({ team_id: teamId, weekday: wd, max_off: val }, { onConflict: "team_id,weekday" });
+    if (error) { toast.error("Couldn't save", { description: error.message }); return false; }
+    reload();
+    return true;
+  }
+
+  return (
+    <div className="grid gap-5">
+      <Card title="Staffing" description='How many people each shift needs. Min is the fewest; Max is the most. "Every day" is the default and a weekday overrides it. Leave blank for none.'>
+        <Segmented size="sm" value={team} onChange={setTeam} options={teams.map((t) => ({ value: t.id, label: t.name }))} />
+        <div className="mt-4 overflow-x-auto">
+          <table className="w-full min-w-[820px] border-separate border-spacing-1.5 text-[12px]">
+            <thead>
+              <tr className="text-text-3">
+                <th className="w-40 text-left font-medium">Shift</th>
+                {COLS.map((c) => <th key={c.label} className="font-medium">{c.label}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {tpls.map((t) => (
+                <tr key={t.id}>
+                  <td>
+                    <span className="inline-block rounded-md px-1.5 py-1 text-[11px] font-medium" style={{ background: alpha(t.color, 0.2), color: t.color }}>{t.code ?? t.name}</span>
+                  </td>
+                  {COLS.map((c) => {
+                    const r = data.staffing.find((x) => x.team_id === team && x.shift_template_id === t.id && x.weekday === c.wd);
+                    return (
+                      <td key={c.label} className="align-top">
+                        <div className="grid gap-1">
+                          <NumCell value={r?.min_people} placeholder="Min" onSave={(v) => saveRule(t.id, c.wd, "min_people", v)} />
+                          <NumCell value={r?.max_people} placeholder="Max" onSave={(v) => saveRule(t.id, c.wd, "max_people", v)} />
+                        </div>
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+      <Card title="Coverage" description="The most people in each team who can be off on each weekday. Blank means no limit.">
+        <table className="w-full border-separate border-spacing-1.5 text-[12px]">
+          <thead><tr className="text-text-3"><th className="w-40 text-left font-medium">Max off</th>{COLS.slice(1).map((c) => <th key={c.label} className="font-medium">{c.label}</th>)}</tr></thead>
+          <tbody>
+            {teams.map((t) => (
+              <tr key={t.id}>
+                <td className="font-medium">{t.name}</td>
+                {COLS.slice(1).map((c) => (
+                  <td key={c.label}>
+                    <NumCell value={data.coverage.find((x) => x.team_id === t.id && x.weekday === c.wd)?.max_off} placeholder="—" onSave={(v) => saveCoverage(t.id, c.wd!, v)} />
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Card>
+    </div>
+  );
+}
+
+// ───────────────── Preferences & scoring ─────────────────
+type PrefSettings = {
+  workspace_id: string; opens_days_before: number; closes_weekday: number; shift_choice_mode: "optional" | "p1" | "p1p2";
+  dayoff_choice_mode: "optional" | "p1" | "p1p2"; working_days_per_week: number; remote_days_allowed: number; shift_weight: number;
+  p1_miss_points: number; p2_miss_points: number; granted_relief_points: number; lookback_weeks: number; min_working_days: number;
+};
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+export function PreferencesSection() {
+  const { workspace } = useApp();
+  const [s, setS] = useState<PrefSettings | null>(null);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    supabase().from("preference_settings").select("*").eq("workspace_id", workspace.id).maybeSingle()
+      .then(({ data }: { data: unknown }) => setS((data as PrefSettings) ?? ({ workspace_id: workspace.id, opens_days_before: 14, closes_weekday: 4, shift_choice_mode: "optional", dayoff_choice_mode: "optional", working_days_per_week: 6, remote_days_allowed: 2, shift_weight: 70, p1_miss_points: 2, p2_miss_points: 1, granted_relief_points: 1, lookback_weeks: 2, min_working_days: 3 })));
+  }, [workspace.id]);
+  if (!s) return null;
+  const set = (p: Partial<PrefSettings>) => setS({ ...s, ...p });
+  const num = (k: keyof PrefSettings, label: string, hint: string, step = 1) => (
+    <Field label={label} hint={hint}>
+      <Input type="number" step={step} min={0} value={s[k] as number} onChange={(e) => set({ [k]: Number(e.target.value) } as Partial<PrefSettings>)} />
+    </Field>
+  );
+  async function save() {
+    setSaving(true);
+    const { error } = await supabase().from("preference_settings").upsert(s);
+    setSaving(false);
+    if (error) toast.error("Couldn't save", { description: error.message });
+    else toast.success("Preference rules saved");
+  }
+  // worked example: missed P1 shift + got P2 day off
+  const exShift = s.p1_miss_points * (s.shift_weight / 100);
+  const exDay = -s.granted_relief_points * ((100 - s.shift_weight) / 100);
+  const mode = (v: PrefSettings["shift_choice_mode"], on: (x: PrefSettings["shift_choice_mode"]) => void) => (
+    <Segmented size="sm" value={v} onChange={on} options={[{ value: "optional", label: "Optional" }, { value: "p1", label: "1st required" }, { value: "p1p2", label: "1st and 2nd required" }]} />
+  );
+
+  return (
+    <div className="grid gap-5">
+      <Card title="When agents can submit" description="Agents pick a 1st and 2nd choice for their shift and day off each week. Submissions open in Phase 2.">
+        <div className="grid gap-5">
+          <div className="grid grid-cols-2 gap-4">
+            {num("opens_days_before", "Opens", "Days before the week starts")}
+            <Field label="Last day to submit" hint={`Closes at the end of ${WEEKDAYS[s.closes_weekday]} before each week`}>
+              <div className="flex flex-wrap gap-1">
+                {[1, 2, 3, 4, 5, 6, 0].map((d) => (
+                  <button key={d} onClick={() => set({ closes_weekday: d })} className={cn("press h-8 rounded-full px-3 text-[12px]", s.closes_weekday === d ? "bg-text text-bg" : "bg-surface-2 text-text-2 hover:bg-surface-3")}>{WEEKDAYS[d]}</button>
+                ))}
+              </div>
+            </Field>
+          </div>
+          <div className="grid gap-4 md:grid-cols-2">
+            <Field label="Shift choices">{mode(s.shift_choice_mode, (v) => set({ shift_choice_mode: v }))}</Field>
+            <Field label="Day-off choices">{mode(s.dayoff_choice_mode, (v) => set({ dayoff_choice_mode: v }))}</Field>
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            {num("working_days_per_week", "Working days per week", "Smart assign gives the rest as days off")}
+            {num("remote_days_allowed", "Remote days allowed", "Per week; 0 turns remote requests off")}
+          </div>
+        </div>
+      </Card>
+
+      <Card title="Scoring" description="Each agent builds up points when they don't get what they asked for. The highest score is served first next time.">
+        <div className="grid gap-5">
+          <Field label="How much each part counts">
+            <input type="range" min={0} max={100} step={5} value={s.shift_weight} onChange={(e) => set({ shift_weight: Number(e.target.value) })} className="w-full max-w-md accent-[var(--accent)]" />
+            <span className="text-[12px] text-text-2">Getting the shift they asked for: <b className="text-text">{s.shift_weight}%</b> · Getting the day off: <b className="text-text">{100 - s.shift_weight}%</b></span>
+          </Field>
+          <div className="grid grid-cols-3 gap-4">
+            {num("p1_miss_points", "1st choice missed", "Points added", 0.5)}
+            {num("p2_miss_points", "2nd choice missed too", "Extra points added", 0.5)}
+            {num("granted_relief_points", "Got their pick", "Points taken off", 0.5)}
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            {num("lookback_weeks", "Look back", "Weeks counted when ranking who's served first")}
+            {num("min_working_days", "Minimum working days", "Weeks with fewer working days don't count")}
+          </div>
+          <div className="flex gap-3 rounded-xl bg-surface-2 p-4 text-[12px] leading-relaxed text-text-2">
+            <Info size={15} className="mt-0.5 shrink-0 text-accent" />
+            <div>
+              <b className="text-text">Example.</b> An agent misses their 1st-choice shift but gets their 2nd-choice day off. Shift: {s.p1_miss_points} × {s.shift_weight}% = <b className="text-text">+{exShift.toFixed(2)}</b>. Day off: −{s.granted_relief_points} × {100 - s.shift_weight}% = <b className="text-text">{exDay.toFixed(2)}</b>. Week score <b className="text-text">{(exShift + exDay).toFixed(2)}</b>. Their priority is the sum over the last {s.lookback_weeks} week{s.lookback_weeks === 1 ? "" : "s"}, and it never goes below zero.
+            </div>
+          </div>
+        </div>
+      </Card>
+      <div><Button variant="primary" loading={saving} onClick={save}>Save rules</Button></div>
+    </div>
+  );
+}

@@ -1,0 +1,48 @@
+export type Segment = { start: string; end: string };
+export type Kind = "shift" | "off" | "leave" | "sick" | "pending_leave";
+
+export type Person = {
+  id: string; org_id: string; workspace_id: string | null; team_id: string | null; position_id: string | null;
+  role_id: string | null; auth_user_id: string | null; email: string | null; full_name: string; display_name: string;
+  color: string; sort: number; active: boolean;
+};
+export type Role = { id: string; org_id: string; name: string; level: number; permissions: string[]; is_system: boolean };
+export type Position = { id: string; org_id: string; name: string; sort: number };
+export type Workspace = { id: string; org_id: string; name: string; timezone: string; week_starts_on: number; sort: number };
+export type Team = { id: string; workspace_id: string; name: string; color: string; sort: number; archived: boolean };
+export type Category = { id: string; workspace_id: string; name: string; color: string; sort: number; archived: boolean };
+export type ShiftTemplate = {
+  id: string; workspace_id: string; category_id: string | null; name: string; code: string | null;
+  segments: Segment[]; break_minutes: number; color: string; requires_key: boolean; required_key_ids: string[];
+  sort: number; archived: boolean;
+};
+export type Tag = { id: string; workspace_id: string; name: string; description: string | null; color: string; sort: number; archived: boolean };
+export type OfficeKey = { id: string; workspace_id: string; name: string; description: string | null; color: string; sort: number; archived: boolean };
+export type KeyHolding = { id: string; key_id: string; person_id: string; since: string; until: string | null };
+export type KeyLog = { id: string; key_id: string; person_id: string | null; actor_id: string | null; action: string; shift_date: string | null; note: string | null; at: string };
+export type LeaveType = { id: string; org_id: string; name: string; code: string; kind: "leave" | "sick" | "other"; color: string; paid: boolean; requires_approval: boolean; yearly_allowance: number | null; sort: number; archived: boolean };
+export type Assignment = {
+  id?: string; workspace_id: string; person_id: string; date: string; kind: Kind;
+  shift_template_id: string | null; segments: Segment[] | null; overtime_segments: Segment[] | null;
+  leave_type_id: string | null; location: "onsite" | "remote"; key_id: string | null; tag_ids: string[];
+};
+export type Note = { id?: string; workspace_id: string; person_id: string; date: string; visibility: "private" | "public"; body: string };
+export type Week = { id: string; workspace_id: string; week_start: string; status: "draft" | "published"; version: number; has_unpublished_changes: boolean; published_at: string | null };
+export type StaffingRule = { id: string; team_id: string; shift_template_id: string; weekday: number | null; min_people: number | null; max_people: number | null };
+export type CoverageRule = { team_id: string; weekday: number; max_off: number | null };
+
+export type Me = Person & { permissions: string[]; role_name: string | null; org_name: string; org_is_test: boolean };
+
+export const can = (me: Me | null, perm: string) => !!me && (me.permissions.includes("*") || me.permissions.includes(perm));
+
+export const PERMISSIONS: { key: string; label: string; hint: string }[] = [
+  { key: "org.manage", label: "Manage organization", hint: "Workspaces, positions and roles" },
+  { key: "settings.manage", label: "Manage settings", hint: "Shifts, tags, keys, staffing, preference rules" },
+  { key: "people.manage", label: "Manage people", hint: "Add people, change team, role or position" },
+  { key: "schedule.edit", label: "Edit schedule", hint: "Change draft cells" },
+  { key: "schedule.publish", label: "Publish schedule", hint: "Make a week visible to agents" },
+  { key: "notes.private", label: "Private notes", hint: "Read and write planner-only notes" },
+  { key: "keys.manage", label: "Manage keys", hint: "Assign keys to anyone" },
+  { key: "leave.approve", label: "Approve leave", hint: "Approve or reject requests" },
+  { key: "attendance.manage", label: "Manage attendance", hint: "Adjust times, approve corrections" },
+];

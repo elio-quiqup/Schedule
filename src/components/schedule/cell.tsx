@@ -1,0 +1,120 @@
+"use client";
+import { memo } from "react";
+import { Home, KeyRound, Lock, Globe, Clock3, AlertTriangle } from "lucide-react";
+import type { Assignment, LeaveType, OfficeKey, ShiftTemplate, Tag } from "@/lib/types";
+import { alpha, describe, overtimeMinutes } from "./logic";
+import { hours } from "@/lib/time";
+import { cn } from "@/lib/cn";
+
+export type CellProps = {
+  a: Assignment | undefined;
+  selected: boolean;
+  active: boolean;
+  templates: Map<string, ShiftTemplate>;
+  tags: Map<string, Tag>;
+  keys: Map<string, OfficeKey>;
+  leaveTypes: Map<string, LeaveType>;
+  privateNote?: string;
+  publicNote?: string;
+  keyNotHeld?: boolean;
+  justChanged?: boolean;
+};
+
+export const Cell = memo(function Cell({
+  a, selected, active, templates, tags, keys, leaveTypes, privateNote, publicNote, keyNotHeld, justChanged,
+}: CellProps) {
+  let body: React.ReactNode;
+  let style: React.CSSProperties = {};
+  let cls = "";
+
+  if (!a) {
+    body = <span className="text-text-3/0 group-hover/cell:text-text-3">+</span>;
+    cls = "border border-dashed border-transparent group-hover/cell:border-line-strong";
+  } else if (a.kind === "shift") {
+    const t = a.shift_template_id ? templates.get(a.shift_template_id) : undefined;
+    const color = t?.color ?? "#8a8a8a";
+    const custom = !!a.segments?.length;
+    const split = (a.segments?.length ?? t?.segments.length ?? 0) > 1;
+    style = { background: alpha(color, 0.2), boxShadow: `inset 0 0 0 1px ${alpha(color, 0.35)}` };
+    const ot = overtimeMinutes(a);
+    body = (
+      <>
+        <span className="min-w-0 flex-1 truncate">
+          {t?.code && <span className="mr-1 font-semibold">{t.code}</span>}
+          <span className={cn(t?.code && "opacity-80")}>{describe(a, templates) || t?.name || "Shift"}</span>
+          {(custom || split) && <span className="ml-1 rounded bg-black/20 px-1 text-[9px] uppercase tracking-wide">{split ? "split" : "custom"}</span>}
+        </span>
+        {ot > 0 && (
+          <span className="flex items-center gap-0.5 rounded bg-black/25 px-1 text-[10px]" title={`Overtime ${hours(ot)}`}>
+            <Clock3 size={9} />+{hours(ot)}
+          </span>
+        )}
+      </>
+    );
+  } else if (a.kind === "off") {
+    body = <span className="text-text-3">Off</span>;
+    cls = "bg-surface-2";
+  } else if (a.kind === "sick") {
+    body = <span>Sick</span>;
+    style = { background: alpha("#e5735f", 0.16), color: "#f0a094" };
+  } else {
+    const lt = a.leave_type_id ? leaveTypes.get(a.leave_type_id) : undefined;
+    const color = lt?.color ?? "#6b8afd";
+    const pending = a.kind === "pending_leave";
+    body = <span className="truncate">{pending ? `Pending · ${lt?.code ?? "leave"}` : lt?.name ?? "Leave"}</span>;
+    style = pending
+      ? { background: alpha(color, 0.08), boxShadow: `inset 0 0 0 1px ${alpha(color, 0.5)}`, color }
+      : { background: alpha(color, 0.18), color };
+    if (pending) cls = "[background-image:repeating-linear-gradient(135deg,transparent_0_6px,rgb(255_255_255/0.04)_6px_12px)]";
+  }
+
+  const key = a?.key_id ? keys.get(a.key_id) : undefined;
+  const tagList = (a?.tag_ids ?? []).map((id) => tags.get(id)).filter(Boolean) as Tag[];
+
+  return (
+    <div
+      className={cn(
+        "group/cell relative flex h-[44px] items-center px-1 py-1",
+        selected && "z-[1]",
+      )}
+    >
+      <div
+        className={cn(
+          "relative flex h-full w-full items-center gap-1 overflow-hidden rounded-[9px] px-2 text-[11.5px] font-medium transition-[box-shadow,transform,opacity] duration-150",
+          cls,
+          justChanged && "animate-[pop-in_220ms_var(--ease-out)]",
+        )}
+        style={style}
+      >
+        {body}
+        <span className="ml-auto flex shrink-0 items-center gap-0.5 pl-1">
+          {a?.location === "remote" && a.kind === "shift" && <Home size={11} className="opacity-75" aria-label="Remote" />}
+          {key && (
+            <span title={keyNotHeld ? `${key.name} · not held by this person` : key.name} className="relative">
+              <KeyRound size={12} style={{ color: key.color }} />
+              {keyNotHeld && <AlertTriangle size={8} className="absolute -right-1 -top-1 text-warn" />}
+            </span>
+          )}
+          {privateNote && <Lock size={10} className="opacity-70" aria-label="Private note" />}
+          {publicNote && <Globe size={10} className="opacity-70" aria-label="Public note" />}
+        </span>
+        {tagList.length > 0 && (
+          <span className="absolute bottom-[3px] left-2 flex gap-[3px]">
+            {tagList.map((t) => (
+              <span key={t.id} title={t.name} className="size-[5px] rounded-full" style={{ background: t.color }} />
+            ))}
+          </span>
+        )}
+      </div>
+      {selected && (
+        <div
+          className={cn(
+            "pointer-events-none absolute inset-[2px] rounded-[11px] ring-2",
+            active ? "ring-accent" : "ring-accent/55",
+          )}
+          style={{ background: alpha("#8b93ff", 0.08) }}
+        />
+      )}
+    </div>
+  );
+});
