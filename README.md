@@ -39,7 +39,7 @@ npm run dev
 1. In Google Cloud Console, create an OAuth client (Web application).
    Authorized redirect URI: `https://<project-ref>.supabase.co/auth/v1/callback`
 2. In Supabase → Authentication → Providers → Google, paste the client ID and secret and enable it.
-3. In Supabase → Authentication → URL Configuration, add `http://localhost:3000/**` and your Vercel URL `https://<app>.vercel.app/**` to the redirect URLs.
+3. In Supabase → Authentication → URL Configuration, set the Site URL to `https://schedule-flax-phi.vercel.app` and add `https://schedule-flax-phi.vercel.app/**` and `http://localhost:3000/**` to the redirect URLs.
 4. In the app, open People, edit yourself and set your @quiqup.com email. Your next Google sign-in links to that person.
 
 Sign-ups from domains not listed under Settings → Organization are refused by the database.
