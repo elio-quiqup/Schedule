@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as Dropdown from "@radix-ui/react-dropdown-menu";
 import {
-  Search, CalendarDays, Home, KeyRound, Users, Settings, Sparkles, Clock3, CornerDownLeft, Pencil,
+  Search, CalendarDays, Home, KeyRound, Users, Settings, Sparkles, Clock3, BarChart3, CornerDownLeft, Pencil,
   Sun, Moon, Bell, BellOff, LogOut, Check,
 } from "lucide-react";
 import { useApp } from "./app-context";
@@ -151,6 +151,7 @@ function SearchPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (v
     { id: "p-prefs", group: "Pages", label: "Preferences", icon: Sparkles, href: "/preferences" },
     { id: "p-att", group: "Pages", label: "Attendance", icon: Clock3, href: "/attendance" },
     { id: "p-keys", group: "Pages", label: "Keys", icon: KeyRound, href: "/keys" },
+    ...(can(me, "attendance.manage") ? [{ id: "p-reports", group: "Pages" as const, label: "Reports", icon: BarChart3, href: "/reports" }] : []),
     ...(can(me, "people.manage") ? [{ id: "p-people", group: "Pages" as const, label: "People", icon: Users, href: "/people" }] : []),
     ...(["org.manage", "settings.manage"].some((p) => can(me, p)) ? [{ id: "p-settings", group: "Pages" as const, label: "Settings", icon: Settings, href: "/settings" }] : []),
   ], [me]);

@@ -54,7 +54,16 @@ There are two orgs: **Quiqup (Test)**, seeded with the CS Beirut team for trying
 - **Role permissions** (Settings → Roles and positions): `attendance.exempt` ("Attendance optional": no need to clock in, never flagged; they can hide the clock card from Home) and `attendance.self_edit` ("Fix own attendance": saved without approval, still logged). Roles with Manage attendance start with both.
 - RPCs: `att_request_correction`, `att_cancel_correction`, `att_decide_correction`, `att_edit_day`, `att_corrections`. All changes go through `att_apply`, which checks the times (`att_check`) and logs them.
 
-Coming next: attendance reports and export, then leave requests.
+## Attendance (slice 3): reports
+
+- **Reports** page (sidebar, for roles with Manage attendance): this/last week, this/last month or a custom range (up to 3 months), filtered by team.
+- **Headline numbers**: on time %, hours worked vs scheduled, no-shows and missed clock-outs, onsite/remote days worked, corrections.
+- **People** tab (sortable; click a person to see their days), **Days** tab (one row per person per day, with flags) and **Corrections** tab.
+- **Export**: "Export to Excel" gives one .xlsx with Summary, Daily and Corrections sheets (hours as numbers, frozen header). "CSV" exports the tab you're on.
+- **Rules**: the same rules as the Team view (`evaluate`), in `src/lib/attendance-report.ts`. Later days aren't counted. Hours count once a shift is over. A day with no clock-out counts no hours until it's fixed. People whose attendance is optional aren't measured for punctuality.
+- Data comes from `att_report(workspace, from, to)`: one row per person per day that had a shift or a clock-in.
+
+Coming next: leave requests.
 
 ## Run locally
 

@@ -19,10 +19,12 @@ const NAV = [
   { href: "/attendance", label: "Attendance", icon: Clock },
   { href: "/keys", label: "Keys", icon: KeyRound },
   { href: "/people", label: "People", icon: Users },
+  { href: "/reports", label: "Reports", icon: BarChart3 },
 ];
+// Pages only some roles see.
+const NAV_PERM: Record<string, string> = { "/people": "people.manage", "/reports": "attendance.manage" };
 const SOON = [
   { label: "Leave", icon: Plane, phase: "Next" },
-  { label: "Reports", icon: BarChart3, phase: "Phase 3" },
 ];
 
 export function Shell({ me, workspaces, children }: { me: Me; workspaces: Workspace[]; children: React.ReactNode }) {
@@ -79,7 +81,7 @@ export function Shell({ me, workspaces, children }: { me: Me; workspaces: Worksp
 
 
           <nav className="flex flex-1 flex-col gap-0.5 px-3">
-            {NAV.filter((n) => n.href !== "/people" || can(me, "people.manage")).map(({ href, label, icon: Icon }) => {
+            {NAV.filter((n) => !NAV_PERM[n.href] || can(me, NAV_PERM[n.href])).map(({ href, label, icon: Icon }) => {
               const active = path.startsWith(href);
               return (
                 <Link
