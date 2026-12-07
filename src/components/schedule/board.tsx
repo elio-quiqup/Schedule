@@ -10,13 +10,13 @@ import {
   ChevronLeft, ChevronRight, Copy, Redo2, Undo2, Search, KeyRound, Home, Building2, Tag as TagIcon, CalendarOff,
   Plane, Thermometer, Hourglass, Eraser, ClipboardPaste, Pencil, StickyNote, AlertTriangle, Check, Clock3, MousePointer2,
   ChevronDown, Send, Users, CalendarDays, LayoutList, Grid2x2Plus, SlidersHorizontal, CalendarCheck2,
-  MoreHorizontal, Eye, EyeOff, ArrowLeftRight, X, Repeat,
+  MoreHorizontal, Eye, EyeOff, ArrowLeftRight, X, Repeat, ListOrdered, User,
 } from "lucide-react";
 import { useApp } from "@/components/app-context";
 import { Button, Modal, Skeleton } from "@/components/ui";
 import { supabase } from "@/lib/supabase/client";
 import { useWorkspaceData } from "@/lib/use-workspace-data";
-import { can, type Assignment, type Kind, type Person, type Week } from "@/lib/types";
+import { can, type Assignment, type Kind, type Person, type ShiftTemplate, type Week } from "@/lib/types";
 import { iso, weekDays, weekStartOf, hours } from "@/lib/time";
 import { cn } from "@/lib/cn";
 import { Cell } from "./cell";
@@ -25,7 +25,7 @@ import { ShiftCounts } from "./shift-counts";
 import { StaffingDialog } from "./staffing-dialog";
 import { applyWeekOverrides, NO_OVERRIDES, type WeekOverrides, type WeekCoverage, type WeekStaffing } from "@/lib/week-staffing";
 import { DatePicker } from "@/components/pickers";
-import { DEFAULT_SETTINGS, smartAssign, type OutcomeRow, type PrefSettings, type Preference, type SmartResult } from "@/lib/preferences";
+import { DEFAULT_SETTINGS, WEEKDAY_SHORT, smartAssign, type OutcomeRow, type PrefSettings, type Preference, type SmartResult } from "@/lib/preferences";
 import { ScheduleTabs } from "./tabs";
 import { RequestDialog, cellLabel } from "./swaps-view";
 import { PreferencesPanel } from "@/components/preferences-page";
@@ -46,7 +46,7 @@ type WeekSnap = {
   cells: Map<string, Assignment>; notes: NoteMap; points: Map<string, { now: number; after: number | null }>;
 };
 const weekSnaps = new Map<string, WeekSnap>();
-const lastView: { weekStart?: string; team?: string } = {};
+const lastView: { weekStart?: string; team?: string; mine?: boolean } = {};
 
 export function ScheduleBoard() {
   const { me, workspace } = useApp();
@@ -60,7 +60,9 @@ export function ScheduleBoard() {
 
   const [weekStart, setWeekStart] = useState(() => lastView.weekStart ?? iso(weekStartOf(new Date())));
   const [team, setTeam] = useState<string>(() => lastView.team ?? "all");
-  useEffect(() => { lastView.weekStart = weekStart; lastView.team = team; }, [weekStart, team]);
+  // "My schedule": only your own row.
+  const [mine, setMine] = useState(() => lastView.mine ?? false);
+  useEffect(() => { lastView.weekStart = weekStart; lastView.team = team; lastView.mine = mine; }, [weekStart, team, mine]);
   const [query, setQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   // Top-bar search links here with ?q=<name> to filter the board to that person.
@@ -103,6 +105,11 @@ export function ScheduleBoard() {
   useEffect(() => { setShowPoints(localStorage.getItem("cadence:show-points") === "1"); }, []);
   const togglePoints = () => setShowPoints((v) => { localStorage.setItem("cadence:show-points", v ? "0" : "1"); return !v; });
   const [points, setPoints] = useState<Map<string, { now: number; after: number | null }>>(new Map());
+  // Agents' preferences for the week, under each name. Planners only (agents can read only their own).
+  const [showPrefs, setShowPrefs] = useState(false);
+  useEffect(() => { setShowPrefs(localStorage.getItem("cadence:show-prefs") === "1"); }, []);
+  const togglePrefs = () => setShowPrefs((v) => { localStorage.setItem("cadence:show-prefs", v ? "0" : "1"); return !v; });
+  const [weekPrefs, setWeekPrefs] = useState<Map<string, Preference> | null>(null);
   const effData = useMemo(() => (data ? applyWeekOverrides(data, overrides) : null), [data, overrides]);
   const customStaffing = overrides.staffing.length + overrides.coverage.length > 0;
   const dragging = useRef(false);
@@ -128,15 +135,15 @@ export function ScheduleBoard() {
     if (!data) return [];
     const q = query.trim().toLowerCase();
     const people = data.people.filter(
-      (p) => p.active && p.workspace_id === workspace.id && (team === "all" || p.team_id === team) &&
-        (!q || p.full_name.toLowerCase().includes(q) || p.display_name.toLowerCase().includes(q)),
+      (p) => p.active && p.workspace_id === workspace.id && (mine ? p.id === me.id : (team === "all" || p.team_id === team) &&
+        (!q || p.full_name.toLowerCase().includes(q) || p.display_name.toLowerCase().includes(q))),
     );
     const teams = data.teams.filter((t) => !t.archived && (team === "all" || t.id === team));
     const out = teams.map((t) => ({ team: t, people: people.filter((p) => p.team_id === t.id) })).filter((g) => g.people.length);
     const loose = people.filter((p) => !p.team_id || !teams.some((t) => t.id === p.team_id));
     if (loose.length && team === "all") out.push({ team: { id: "none", name: "No team", color: "#8a8a8a" } as never, people: loose });
     return out;
-  }, [data, team, query, workspace.id]);
+  }, [data, team, query, workspace.id, mine, me.id]);
   const rows: Person[] = useMemo(() => groups.flatMap((g) => g.people), [groups]);
   const teamIdsInView = useMemo(() => groups.map((g) => g.team.id).filter((x) => x !== "none"), [groups]);
 
@@ -225,6 +232,18 @@ export function ScheduleBoard() {
       .subscribe();
     return () => { clearTimeout(t); sb.removeChannel(ch); };
   }, [workspace.id, loadWeek]);
+
+  useEffect(() => {
+    if (!editable || !showPrefs) return;
+    let alive = true;
+    const load = () => supabase().from("preferences").select("*").eq("week_start", weekStart)
+      .then(({ data: rows }: { data: Preference[] | null }) => { if (alive) setWeekPrefs(new Map((rows ?? []).map((r) => [r.person_id, r]))); });
+    load();
+    const ch = supabase().channel(`prefs-${workspace.id}-${weekStart}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "preferences", filter: `week_start=eq.${weekStart}` }, load)
+      .subscribe();
+    return () => { alive = false; supabase().removeChannel(ch); };
+  }, [editable, showPrefs, weekStart, workspace.id]);
 
   // Owed points going into this week, and what they'd be if this draft were published.
   // "If published" = the counted results of the weeks that stay in the look-back, plus this draft's outcome.
@@ -751,6 +770,18 @@ export function ScheduleBoard() {
             </button>
             <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find a teammate…" className="h-full min-w-0 flex-1 bg-transparent pr-3 text-[13px] outline-none placeholder:text-text-3" onBlur={() => !query && setSearchOpen(false)} autoFocus={searchOpen} />
           </div>
+          {me.workspace_id === workspace.id && (
+            <Button size="sm" variant="secondary" aria-pressed={mine} onClick={() => setMine((v) => !v)}
+              title={mine ? "Show everyone" : "Show only your own schedule"} className={cn(mine && "border-accent/50 text-accent")}>
+              <User size={14} /> My schedule
+            </Button>
+          )}
+          {editable && (
+            <Button size="sm" variant="secondary" aria-pressed={showPrefs} onClick={togglePrefs}
+              title={showPrefs ? "Hide preferences" : "Show each person's preferences for this week under their name"} className={cn(showPrefs && "border-accent/50 text-accent")}>
+              <ListOrdered size={14} /> Preferences
+            </Button>
+          )}
           <div className="ml-auto flex items-center gap-1.5">
             <Button size="sm" variant="secondary" aria-label="Previous week" onClick={() => setWeekStart(iso(addDays(parseISO(weekStart), -7)))}><ChevronLeft size={15} /></Button>
             <Button size="sm" variant="secondary" onClick={() => setWeekStart(iso(weekStartOf(new Date())))}>Today</Button>
@@ -911,7 +942,7 @@ export function ScheduleBoard() {
                             </span>
                             <span className="min-w-0">
                               <span className="block truncate text-[13px] font-medium">{p.display_name}</span>
-                              <span className="block truncate text-[11px] text-text-3">{pos?.name ?? "—"}</span>
+                              {editable && showPrefs ? <PrefLine pref={weekPrefs?.get(p.id)} loading={!weekPrefs} templates={maps.templates} /> : <span className="block truncate text-[11px] text-text-3">{pos?.name ?? "—"}</span>}
                             </span>
                             {editable && showPoints && (() => {
                               const pt = points.get(p.id);
@@ -1267,6 +1298,32 @@ export function ScheduleBoard() {
         )}
       </div>
     </Tooltip.Provider>
+  );
+}
+
+/** One line under a name: "Early → Late · Off Sun → Sat · WFH". */
+function PrefLine({ pref, loading, templates }: { pref: Preference | undefined; loading: boolean; templates: Map<string, ShiftTemplate> }) {
+  if (loading) return <span className="block text-[11px] text-text-3">…</span>;
+  if (!pref) return <span className="block truncate text-[11px] italic text-text-3">No preferences</span>;
+  const t = (id: string | null) => (id ? templates.get(id) : undefined);
+  // Short form: the shift's code, else its times as "9a–6p" (split: "6a–3p/5p–8p").
+  const hm = (v: string) => { const [h, m] = v.split(":").map(Number); return `${h % 12 || 12}${m ? `:${String(m).padStart(2, "0")}` : ""}${h < 12 ? "a" : "p"}`; };
+  const sh = (id: string | null) => { const x = t(id); return x ? x.code || x.segments.map((g) => `${hm(g.start)}–${hm(g.end)}`).join("/") || x.name : undefined; };
+  const shift = [sh(pref.shift_p1), sh(pref.shift_p2)].filter(Boolean).join(" → ");
+  const off = [pref.dayoff_p1, pref.dayoff_p2].filter((d): d is number => d != null).map((d) => WEEKDAY_SHORT[d]).join(" → ");
+  const line2 = [off && `Off ${off}`, pref.location_pref === "remote" ? "WFH" : null].filter(Boolean).join(" · ");
+  const full = [
+    `1st shift: ${t(pref.shift_p1)?.name ?? "none"}`, `2nd shift: ${t(pref.shift_p2)?.name ?? "none"}`,
+    `1st day off: ${pref.dayoff_p1 != null ? WEEKDAY_SHORT[pref.dayoff_p1] : "none"}`, `2nd day off: ${pref.dayoff_p2 != null ? WEEKDAY_SHORT[pref.dayoff_p2] : "none"}`,
+    pref.location_pref ? `Prefers ${pref.location_pref === "remote" ? "working from home" : "onsite"}` : null,
+    pref.note ? `Note: ${pref.note}` : null,
+  ].filter(Boolean).join("\n");
+  if (!shift && !line2) return <span className="block truncate text-[11px] text-accent" title={full}>Submitted, no picks</span>;
+  return (
+    <span className="block text-[10.5px] leading-[1.25] text-accent" title={full}>
+      {shift && <span className="block truncate">{shift}</span>}
+      {line2 && <span className="block truncate">{line2}</span>}
+    </span>
   );
 }
 
