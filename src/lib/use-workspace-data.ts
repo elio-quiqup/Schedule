@@ -5,6 +5,7 @@ import { setCached, useCached } from "./cache";
 import type {
   Category, CoverageRule, KeyHolding, LeaveType, OfficeKey, Person, Position, Role, ShiftTemplate, StaffingRule, Tag, Team,
 } from "./types";
+import type { FixedOffSettings, TeamRule } from "./fixed-off";
 
 export type WorkspaceData = {
   teams: Team[];
@@ -20,6 +21,10 @@ export type WorkspaceData = {
   staffing: StaffingRule[];
   coverage: CoverageRule[];
   teamShifts: { team_id: string; shift_template_id: string }[];
+  /** Per-team cap and allowed day-off weekdays (only teams that have a rule). */
+  teamRules: TeamRule[];
+  /** Fixed day off rules for the workspace, or null if not set up. */
+  fixedOff: FixedOffSettings | null;
 };
 
 /** Cache key for a workspace's setup. invalidate(wsKey(id)) after changing teams, people, shifts… */
@@ -51,11 +56,13 @@ async function loadWorkspace(workspaceId: string): Promise<WorkspaceData> {
     if (first?.error) throw new Error(first.error.message);
     const teamIds = (teams.data ?? []).map((t: { id: string }) => t.id);
     const keyIds = (keys.data ?? []).map((k: { id: string }) => k.id);
-    const [staffing, coverage, teamShifts, holdings] = await Promise.all([
+    const [staffing, coverage, teamShifts, holdings, teamRules, fixedOff] = await Promise.all([
       sb.from("staffing_rules").select("*").in("team_id", teamIds.length ? teamIds : ["00000000-0000-0000-0000-000000000000"]),
       sb.from("coverage_rules").select("*").in("team_id", teamIds.length ? teamIds : ["00000000-0000-0000-0000-000000000000"]),
       sb.from("team_shifts").select("*").in("team_id", teamIds.length ? teamIds : ["00000000-0000-0000-0000-000000000000"]),
       sb.from("key_holdings").select("*").is("until", null).in("key_id", keyIds.length ? keyIds : ["00000000-0000-0000-0000-000000000000"]),
+      sb.from("team_rules").select("*").in("team_id", teamIds.length ? teamIds : ["00000000-0000-0000-0000-000000000000"]),
+      sb.from("fixed_off_settings").select("*").eq("workspace_id", workspaceId).maybeSingle(),
     ]);
     return {
       teams: teams.data ?? [],
@@ -71,6 +78,8 @@ async function loadWorkspace(workspaceId: string): Promise<WorkspaceData> {
       staffing: staffing.data ?? [],
       coverage: coverage.data ?? [],
       teamShifts: teamShifts.data ?? [],
+      teamRules: teamRules.data ?? [],
+      fixedOff: fixedOff.data ?? null,
     };
   }
 }

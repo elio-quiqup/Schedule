@@ -16,8 +16,9 @@ import { can, type Person } from "@/lib/types";
 import { iso, weekStartOf, fmtSeg } from "@/lib/time";
 import { cn } from "@/lib/cn";
 import { Pagination, pageRange } from "./pagination";
+import { allowedDayoffs } from "@/lib/fixed-off";
 import {
-  DEFAULT_SETTINGS, OUTCOME_LABEL, OUTCOME_TONE, WEEK_ORDER, WEEKDAY_SHORT, allowedTemplates, prefWindow, validatePref,
+  DEFAULT_SETTINGS, OUTCOME_LABEL, OUTCOME_TONE, WEEK_ORDER, WEEKDAY_NAMES, WEEKDAY_SHORT, allowedTemplates, prefWindow, validatePref,
   type Outcome, type OutcomeRow, type PrefSettings, type Preference, type ResultRow,
 } from "@/lib/preferences";
 
@@ -52,13 +53,27 @@ export function PreferencesPage() {
         )}
       </div>
       <p className="mt-1 text-[13px] text-text-2">
-        Pick a 1st and 2nd choice for your shift and day off. When you don&apos;t get your pick, you earn points, and the highest scores are served first next time.
+        Pick a 1st and 2nd choice for your shift and day off. When you don&apos;t get your pick, you&apos;re owed points, and whoever is owed the most is served first next time.
       </p>
       <div className="mt-5">
         {tab === "team" && planner ? <TeamView data={data} settings={settings} /> : <MyView data={data} settings={settings} />}
       </div>
     </div>
   );
+}
+
+/** The person's fixed day off in a week (if any), for the day-off chips. */
+function useFixedDayIn(personId: string | undefined, week: string) {
+  const [d, setD] = useState<string | null>(null);
+  useEffect(() => {
+    if (!personId) return;
+    let live = true;
+    setD(null);
+    supabase().from("fixed_days_off").select("date").eq("person_id", personId).gte("date", week).lte("date", iso(addDays(parseISO(week), 6))).maybeSingle()
+      .then(({ data }: { data: { date: string } | null }) => { if (live) setD(data?.date ?? null); });
+    return () => { live = false; };
+  }, [personId, week]);
+  return d;
 }
 
 // ───────────────── Agent: submit your own ─────────────────
@@ -91,6 +106,7 @@ function MyView({ data, settings }: { data: WorkspaceData; settings: PrefSetting
   }, [workspace.id, me.id, week]);
 
   const templates = allowedTemplates(me, data);
+  const fixedDay = useFixedDayIn(me.id, week);
   const dirty = JSON.stringify(pref && strip(pref)) !== JSON.stringify(strip(saved ?? blankPref(me.id, week)));
 
   async function save() {
@@ -126,7 +142,7 @@ function MyView({ data, settings }: { data: WorkspaceData; settings: PrefSetting
 
         {!pref ? <Skeleton className="h-96" /> : (
           <Card>
-            <PrefForm pref={pref} onChange={setPref} templates={templates} settings={settings} disabled={locked} />
+            <PrefForm pref={pref} onChange={setPref} templates={templates} settings={settings} disabled={locked} allowedDays={allowedDayoffs(me.team_id, data.teamRules)} fixedDay={fixedDay} fixedWeekday={data.fixedOff?.weekday ?? 0} />
             <div className="mt-5 flex items-center gap-3 border-t border-line pt-4">
               <Button variant="primary" loading={saving} disabled={locked || !dirty} onClick={save}>
                 {saved ? "Update preferences" : "Submit preferences"}
@@ -139,14 +155,14 @@ function MyView({ data, settings }: { data: WorkspaceData; settings: PrefSetting
       </div>
 
       <div className="grid content-start gap-5">
-        <Card title="Your score" description={`Points you're owed going into the week of ${format(parseISO(week), "d MMM")}. Higher means you're served first.`}>
+        <Card title="Your owed points" description={`Points you're owed going into the week of ${format(parseISO(week), "d MMM")}. Higher means you're served first. Only you and your team leads see this.`}>
           <div className="flex items-end gap-2">
             <span className="text-[40px] font-semibold leading-none tracking-tight tabular-nums">{score == null ? "–" : fmtPts(score)}</span>
             <span className="pb-1 text-[12px] text-text-3">points · last {settings.lookback_weeks} weeks</span>
           </div>
         </Card>
         <Card title="Past weeks">
-          <ScoreHistory personId={me.id} pageSize={8} empty="No scored weeks yet. Your first one appears after a week you submitted for is published." />
+          <ScoreHistory personId={me.id} pageSize={8} empty="No weeks yet. Your first one appears after a week you submitted for is published." />
         </Card>
       </div>
     </div>
@@ -161,8 +177,12 @@ function WindowBanner({ win }: { win: ReturnType<typeof prefWindow> }) {
   return <div className="flex items-center gap-2 rounded-xl bg-surface-2 px-4 py-2.5 text-[13px] text-text-2"><Lock size={14} /> Closed on {format(win.lastDay, "EEEE d MMM")}. Ask your team lead if something changed.</div>;
 }
 
-function PrefForm({ pref, onChange, templates, settings, disabled }: {
+function PrefForm({ pref, onChange, templates, settings, disabled, allowedDays, fixedDay, fixedWeekday }: {
   pref: Preference; onChange: (p: Preference) => void; templates: WorkspaceData["templates"]; settings: PrefSettings; disabled?: boolean;
+  /** Weekdays the team may pick as a regular day off; null = any. */
+  allowedDays?: number[] | null;
+  /** Date of their fixed day off in this week, if they have one: that weekday can't be picked. */
+  fixedDay?: string | null; fixedWeekday?: number;
 }) {
   const set = (p: Partial<Preference>) => onChange({ ...pref, ...p });
   const req = (m: PrefSettings["shift_choice_mode"], which: 1 | 2) => (m === "p1p2" || (m === "p1" && which === 1) ? "Required" : "Optional");
@@ -193,13 +213,15 @@ function PrefForm({ pref, onChange, templates, settings, disabled }: {
   );
   const dayChips = (which: "dayoff_p1" | "dayoff_p2") => (
     <div className="flex flex-wrap gap-1.5">
-      {WEEK_ORDER.map((wd) => {
+      {WEEK_ORDER.filter((wd) => !allowedDays || allowedDays.includes(wd) || pref[which] === wd).map((wd) => {
         const on = pref[which] === wd;
         const other = which === "dayoff_p1" ? pref.dayoff_p2 : pref.dayoff_p1;
+        const isFixed = !!fixedDay && wd === fixedWeekday;
         return (
           <button
             key={wd}
-            disabled={disabled || other === wd}
+            title={isFixed ? "Your fixed day off is already this day this week" : undefined}
+            disabled={disabled || other === wd || (isFixed && !on)}
             onClick={() => set({ [which]: on ? null : wd } as Partial<Preference>)}
             className={cn("press h-9 w-14 rounded-xl border text-[13px] disabled:opacity-35", on ? "border-accent bg-accent/15 font-medium text-text" : "border-line bg-surface-2 text-text-2 hover:border-line-strong")}
           >
@@ -218,6 +240,12 @@ function PrefForm({ pref, onChange, templates, settings, disabled }: {
       </section>
       <section className="grid gap-3">
         <h3 className="text-[14px] font-semibold">Day off</h3>
+        {fixedDay && (
+          <p className="-mt-1 rounded-xl bg-ok/10 px-3 py-2 text-[12px] text-ok">
+            Your fixed day off this week is {format(parseISO(fixedDay), "EEEE d MMM")}. Pick your regular day off from the other days.
+          </p>
+        )}
+        {allowedDays && <p className="-mt-1 text-[11px] text-text-3">Your team can choose {allowedDays.map((d) => WEEKDAY_NAMES[d]).join(", ")}.</p>}
         <Field label={`1st choice · ${req(settings.dayoff_choice_mode, 1)}`}>{dayChips("dayoff_p1")}</Field>
         <Field label={`2nd choice · ${req(settings.dayoff_choice_mode, 2)}`}>{dayChips("dayoff_p2")}</Field>
       </section>
@@ -298,13 +326,13 @@ function TeamView({ data, settings }: { data: WorkspaceData; settings: PrefSetti
 
       <div className="flex gap-2.5 rounded-xl bg-surface-2 px-4 py-3 text-[12px] leading-relaxed text-text-2">
         <Info size={14} className="mt-0.5 shrink-0 text-accent" />
-        <span>Ordered by who&apos;s served first: people who submitted, then highest score, then earliest submission. <b className="text-text">Outcome</b> compares their picks with the current draft; scores are saved when the week is published.</span>
+        <span>Ordered by who&apos;s served first: people who submitted, then most owed points, then earliest submission. <b className="text-text">Outcome</b> compares their picks with the current draft; owed points are saved when the week is published.</span>
       </div>
 
       <div className="overflow-x-auto rounded-2xl border border-line bg-surface">
         <div className="min-w-[1080px]">
           <div className="grid grid-cols-[44px_minmax(180px,1.3fr)_90px_minmax(170px,1.2fr)_minmax(130px,1fr)_110px_minmax(170px,1.1fr)_70px] border-b border-line bg-surface-2/60 text-[11px] font-medium text-text-3">
-            {["#", "Person", "Score", "Shift · 1st / 2nd", "Day off · 1st / 2nd", "Location", "Outcome in draft", ""].map((h, i) => <div key={i} className="px-3 py-2.5">{h}</div>)}
+            {["#", "Person", "Owed points", "Shift · 1st / 2nd", "Day off · 1st / 2nd", "Location", "Outcome in draft", ""].map((h, i) => <div key={i} className="px-3 py-2.5">{h}</div>)}
           </div>
           {prefs === null ? (
             <div className="grid gap-2 p-4">{Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-10" />)}</div>
@@ -322,7 +350,7 @@ function TeamView({ data, settings }: { data: WorkspaceData; settings: PrefSetti
                       <span className="block truncate text-[11px] text-text-3">{r.pref ? `Submitted ${r.pref.updated_at ? formatDistanceToNowStrict(parseISO(r.pref.updated_at), { addSuffix: true }) : ""}` : "Not submitted"}</span>
                     </span>
                   </div>
-                  <button onClick={() => setHistoryFor(r.person)} className="press mx-2 flex w-fit items-center gap-1 rounded-md px-1.5 py-0.5 text-left tabular-nums hover:bg-surface-3" title="Score history">
+                  <button onClick={() => setHistoryFor(r.person)} className="press mx-2 flex w-fit items-center gap-1 rounded-md px-1.5 py-0.5 text-left tabular-nums hover:bg-surface-3" title="Owed points history">
                     {r.rank <= 3 && r.pref && r.score > 0 && <Trophy size={12} className="text-warn" />}
                     <span className={cn("font-semibold", r.score > 0 ? "text-text" : "text-text-2")}>{fmtPts(r.score)}</span>
                   </button>
@@ -355,7 +383,7 @@ function TeamView({ data, settings }: { data: WorkspaceData; settings: PrefSetti
                 <CM.Content className="menu-panel anim-pop" collisionPadding={8}>
                   <div className="menu-label">{r.person.full_name}</div>
                   <CM.Item className="menu-item" onSelect={() => setEditing(r.person)}><Pencil size={14} /> {r.pref ? "Edit preferences" : "Add preferences for them"}</CM.Item>
-                  <CM.Item className="menu-item" onSelect={() => setHistoryFor(r.person)}><History size={14} /> Score history</CM.Item>
+                  <CM.Item className="menu-item" onSelect={() => setHistoryFor(r.person)}><History size={14} /> Owed points history</CM.Item>
                   {r.pref?.note && <div className="max-w-64 px-2.5 py-1.5 text-[12px] text-text-2">“{r.pref.note}”</div>}
                   <div className="menu-sep" />
                   <CM.Item className="menu-item text-bad" disabled={!r.pref} onSelect={() => clearPref(r.person)}><Eraser size={14} /> Clear preferences</CM.Item>
@@ -377,6 +405,7 @@ function EditSheet({ person, week, data, settings, current, onClose, onSaved }: 
 }) {
   const [pref, setPref] = useState<Preference | null>(null);
   const [saving, setSaving] = useState(false);
+  const fixedDay = useFixedDayIn(person?.id, week);
   useEffect(() => { if (person) setPref(current ?? blankPref(person.id, week)); }, [person, current, week]);
   async function save() {
     if (!pref || !person) return;
@@ -398,14 +427,14 @@ function EditSheet({ person, week, data, settings, current, onClose, onSaved }: 
       subtitle={`Week of ${format(parseISO(week), "d MMM yyyy")}. Planners can edit any time, even after the window closes.`}
       footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" loading={saving} onClick={save}>Save</Button></>}
     >
-      {pref && person && <PrefForm pref={pref} onChange={setPref} templates={allowedTemplates(person, data)} settings={settings} />}
+      {pref && person && <PrefForm pref={pref} onChange={setPref} templates={allowedTemplates(person, data)} settings={settings} allowedDays={allowedDayoffs(person.team_id, data.teamRules)} fixedDay={fixedDay} fixedWeekday={data.fixedOff?.weekday ?? 0} />}
     </Sheet>
   );
 }
 
 function HistorySheet({ person, onClose }: { person: Person | null; onClose: () => void }) {
   return (
-    <Sheet open={!!person} onOpenChange={(o) => !o && onClose()} title={person ? `${person.display_name} · score history` : ""} subtitle="Each published week they submitted for. Weeks marked “not counted” had too few working days.">
+    <Sheet open={!!person} onOpenChange={(o) => !o && onClose()} title={person ? `${person.display_name} · owed points history` : ""} subtitle="Each published week they submitted for. Weeks marked “not counted” had too few working days.">
       {person && <ScoreHistory key={person.id} personId={person.id} pageSize={12} empty="No scored weeks yet." />}
     </Sheet>
   );

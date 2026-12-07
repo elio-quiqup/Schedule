@@ -1,10 +1,10 @@
 import { Suspense } from "react";
-import { ScheduleBoard } from "@/components/schedule/board";
+import { ScheduleView } from "@/components/schedule/view";
 
 export default function SchedulePage() {
   return (
     <Suspense>
-      <ScheduleBoard />
+      <ScheduleView />
     </Suspense>
   );
 }

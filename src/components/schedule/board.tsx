@@ -9,7 +9,7 @@ import { toast } from "sonner";
 import {
   ChevronLeft, ChevronRight, Copy, Redo2, Undo2, Search, KeyRound, Home, Building2, Tag as TagIcon, CalendarOff,
   Plane, Thermometer, Hourglass, Eraser, ClipboardPaste, Pencil, StickyNote, AlertTriangle, Check, Clock3, MousePointer2,
-  ChevronDown, Send, Users, CalendarDays, LayoutList, Grid2x2Plus, SlidersHorizontal,
+  ChevronDown, Send, Users, CalendarDays, LayoutList, Grid2x2Plus, SlidersHorizontal, CalendarCheck2, Scale,
 } from "lucide-react";
 import { useApp } from "@/components/app-context";
 import { Button, Modal, Skeleton } from "@/components/ui";
@@ -24,7 +24,8 @@ import { ShiftCounts } from "./shift-counts";
 import { StaffingDialog } from "./staffing-dialog";
 import { applyWeekOverrides, NO_OVERRIDES, type WeekOverrides, type WeekCoverage, type WeekStaffing } from "@/lib/week-staffing";
 import { DatePicker } from "@/components/pickers";
-import { DEFAULT_SETTINGS, smartAssign, type PrefSettings, type Preference, type SmartResult } from "@/lib/preferences";
+import { DEFAULT_SETTINGS, smartAssign, type OutcomeRow, type PrefSettings, type Preference, type SmartResult } from "@/lib/preferences";
+import { ScheduleTabs } from "./tabs";
 import {
   blankAssignment, cellKey, heldBy, keyFlags, overtimeMinutes, splitKey, staffingFor, toRow, workedMinutes,
 } from "./logic";
@@ -74,6 +75,14 @@ export function ScheduleBoard() {
   // This week's staffing/coverage overrides (team defaults apply where there are none).
   const [overrides, setOverrides] = useState<WeekOverrides>(NO_OVERRIDES);
   const [staffingOpen, setStaffingOpen] = useState(false);
+  // Fixed days off this week (planners see everyone's, agents their own), keyed like cells.
+  const [fixedOff, setFixedOff] = useState<Set<string>>(new Set());
+  const [prefSettings, setPrefSettings] = useState<PrefSettings | null>(null);
+  // Owed points in the name column: planners only, remembered per browser.
+  const [showPoints, setShowPoints] = useState(false);
+  useEffect(() => { setShowPoints(localStorage.getItem("cadence:show-points") === "1"); }, []);
+  const togglePoints = () => setShowPoints((v) => { localStorage.setItem("cadence:show-points", v ? "0" : "1"); return !v; });
+  const [points, setPoints] = useState<Map<string, { now: number; after: number | null }>>(new Map());
   const effData = useMemo(() => (data ? applyWeekOverrides(data, overrides) : null), [data, overrides]);
   const customStaffing = overrides.staffing.length + overrides.coverage.length > 0;
   const dragging = useRef(false);
@@ -117,6 +126,12 @@ export function ScheduleBoard() {
     const from = days[0], to = days[6];
     const { data: w } = await sb.from("schedule_weeks").select("*").eq("workspace_id", workspace.id).eq("week_start", from).maybeSingle();
     setWeek(w as Week | null);
+    const [fo, ps] = await Promise.all([
+      sb.from("fixed_days_off").select("person_id, date").eq("workspace_id", workspace.id).gte("date", from).lte("date", to),
+      sb.from("preference_settings").select("*").eq("workspace_id", workspace.id).maybeSingle(),
+    ]);
+    setFixedOff(new Set(((fo.data ?? []) as { person_id: string; date: string }[]).map((r) => cellKey(r.person_id, r.date))));
+    setPrefSettings((ps.data as PrefSettings | null) ?? DEFAULT_SETTINGS(workspace.id));
     if (canCounts) {
       const [os, oc] = await Promise.all([
         sb.from("week_staffing").select("*").eq("workspace_id", workspace.id).eq("week_start", from),
@@ -165,6 +180,35 @@ export function ScheduleBoard() {
       .subscribe();
     return () => { clearTimeout(t); sb.removeChannel(ch); };
   }, [workspace.id, loadWeek]);
+
+  // Owed points going into this week, and what they'd be if this draft were published.
+  // "If published" = the counted results of the weeks that stay in the look-back, plus this draft's outcome.
+  useEffect(() => {
+    if (!editable || !showPoints) return;
+    let alive = true;
+    const t = setTimeout(async () => {
+      const sb = supabase();
+      const L = prefSettings?.lookback_weeks ?? DEFAULT_SETTINGS(workspace.id).lookback_weeks;
+      const keepFrom = iso(addDays(parseISO(weekStart), -7 * (L - 1)));
+      const [sc, pv, res] = await Promise.all([
+        sb.rpc("agent_scores", { p_ws: workspace.id, p_before: weekStart }),
+        sb.rpc("preview_outcomes", { p_ws: workspace.id, p_week: weekStart }),
+        sb.from("preference_results").select("person_id, points, counted").eq("workspace_id", workspace.id).gte("week_start", keepFrom).lt("week_start", weekStart),
+      ]);
+      if (!alive) return;
+      if (sc.error) { toast.error("Couldn't load owed points", { description: sc.error.message }); return; }
+      const kept = new Map<string, number>();
+      for (const r of (res.data ?? []) as { person_id: string; points: number; counted: boolean }[]) if (r.counted) kept.set(r.person_id, (kept.get(r.person_id) ?? 0) + Number(r.points));
+      const preview = new Map(((pv.data ?? []) as OutcomeRow[]).map((o) => [o.person_id, o]));
+      const m = new Map<string, { now: number; after: number | null }>();
+      for (const r of (sc.data ?? []) as { person_id: string; score: number }[]) {
+        const o = preview.get(r.person_id);
+        m.set(r.person_id, { now: Number(r.score), after: o ? (kept.get(r.person_id) ?? 0) + (o.counted ? Number(o.points) : 0) : null });
+      }
+      setPoints(m);
+    }, 500);
+    return () => { alive = false; clearTimeout(t); };
+  }, [editable, showPoints, weekStart, workspace.id, prefSettings?.lookback_weeks, cells]);
 
   // ── Writes ──
   const persist = useCallback(
@@ -479,7 +523,7 @@ export function ScheduleBoard() {
     const scores = new Map(((sc.data ?? []) as { person_id: string; score: number }[]).map((x) => [x.person_id, Number(x.score)]));
     const plan = smartAssign({
       workspaceId: workspace.id, days, people: rows, cells, prefs, scores,
-      settings: (st.data as PrefSettings) ?? DEFAULT_SETTINGS(workspace.id), data: effData ?? data,
+      settings: (st.data as PrefSettings) ?? DEFAULT_SETTINGS(workspace.id), data: effData ?? data, fixedOff,
     });
     setSmart({ plan, loading: false, prefs: prefs.size });
   }
@@ -491,7 +535,7 @@ export function ScheduleBoard() {
     if (!plan.changes.length) { toast("Nothing to fill", { description: "Every cell for the people in view already has something in it." }); return; }
     const ok = await apply(plan.changes, { quiet: true });
     if (ok) toast.success(`Smart assign filled ${plan.changes.length} cells`, {
-      description: `${plan.stats.shiftP1} got their 1st-choice shift, ${plan.stats.shiftP2} their 2nd. ${plan.stats.offP1} got their 1st-choice day off, ${plan.stats.offP2} their 2nd.`,
+      description: `${plan.stats.offFixed ? `${plan.stats.offFixed} fixed days off placed. ` : ""}${plan.stats.shiftP1} got their 1st-choice shift, ${plan.stats.shiftP2} their 2nd. ${plan.stats.offP1} got their 1st-choice day off, ${plan.stats.offP2} their 2nd.`,
       action: { label: "Undo", onClick: () => undo() },
       duration: 8000,
     });
@@ -525,6 +569,7 @@ export function ScheduleBoard() {
         {/* Header */}
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="text-[24px] font-semibold tracking-tight">Schedule</h1>
+          <ScheduleTabs current="week" />
           <span className="h-5 w-px bg-line-strong" />
           <span className="text-[15px] font-medium">
             {format(parseISO(days[0]), "d MMM")} – {format(parseISO(days[6]), "d MMM yyyy")}
@@ -614,6 +659,11 @@ export function ScheduleBoard() {
           >
             <LayoutList size={14} /> Shift counts
           </Button>}
+          {editable && (
+            <Button size="sm" variant="secondary" aria-pressed={showPoints} onClick={togglePoints} title="Owed points in the name column. Only planners see them." className={cn(showPoints && "border-accent/50 text-accent")}>
+              <Scale size={14} /> Owed points
+            </Button>
+          )}
           {editable && (
             <Button size="sm" variant="secondary" onClick={() => setStaffingOpen(true)} className={cn(customStaffing && "border-accent/50 text-accent")}>
               <SlidersHorizontal size={14} /> Staffing
@@ -756,6 +806,20 @@ export function ScheduleBoard() {
                               <span className="block truncate text-[13px] font-medium">{p.display_name}</span>
                               <span className="block truncate text-[11px] text-text-3">{pos?.name ?? "—"}</span>
                             </span>
+                            {editable && showPoints && (() => {
+                              const pt = points.get(p.id);
+                              if (!pt) return null;
+                              const fmt = (n: number) => (n > 0 ? "+" : "") + (+n.toFixed(1));
+                              const moved = pt.after != null && Math.abs(pt.after - pt.now) >= 0.05;
+                              return (
+                                <span
+                                  className="ml-auto shrink-0 rounded-md bg-surface-2 px-1.5 py-0.5 text-[10.5px] font-medium tabular-nums text-text-2"
+                                  title={`Owed points: ${fmt(pt.now)} going into this week${pt.after != null ? `, ${fmt(pt.after)} if this draft is published` : " (no preferences this week)"}. Higher = served first.`}
+                                >
+                                  {fmt(pt.now)}{moved && <> → <span className={pt.after! > pt.now ? "text-warn" : "text-ok"}>{fmt(pt.after!)}</span></>}
+                                </span>
+                              );
+                            })()}
                           </div>
                           {days.map((d, c) => {
                             const k = cellKey(p.id, d);
@@ -766,7 +830,7 @@ export function ScheduleBoard() {
                                 key={d}
                                 role="gridcell"
                                 aria-selected={sel.has(k)}
-                                className={cn("border-l border-line", d === today && "bg-accent/[0.03]", editable && "cursor-cell")}
+                                className={cn("relative border-l border-line", d === today && "bg-accent/[0.03]", editable && "cursor-cell")}
                                 onMouseDown={(e) => onCellDown(e, r, c)}
                                 onMouseEnter={() => onCellEnter(r, c)}
                                 onDoubleClick={() => editable && setEditor({ personId: p.id, date: d })}
@@ -785,6 +849,15 @@ export function ScheduleBoard() {
                                   keyNotHeld={!!a?.key_id && !heldBy(data.holdings, a.key_id, p.id)}
                                   justChanged={flash.has(k)}
                                 />
+                                {fixedOff.has(k) && (
+                                  <span
+                                    title={a?.kind === "shift" ? "Fixed day off, but a shift is placed here" : "Fixed day off"}
+                                    className={cn("pointer-events-none absolute right-1 top-0.5 z-[2] flex items-center gap-0.5 rounded px-1 text-[9.5px] font-semibold leading-[14px]",
+                                      a?.kind === "shift" ? "bg-bad text-white" : "bg-ok/20 text-ok")}
+                                  >
+                                    {a?.kind === "shift" ? <AlertTriangle size={9} /> : <CalendarCheck2 size={9} />} Fixed
+                                  </span>
+                                )}
                               </div>
                             );
                           })}
@@ -792,7 +865,9 @@ export function ScheduleBoard() {
                             <span className="font-medium text-text">{hours(mins)} · {worked}d</span>
                             <span className="text-text-3">
                               {ot > 0 && <span className="text-warn">+{hours(ot)} OT </span>}
-                              {remote > 0 && <span>{remote} WFH</span>}
+                              {remote > 0 && (prefSettings?.remote_warning && remote > prefSettings.remote_days_allowed
+                                ? <span className="font-medium text-bad" title={`More than ${prefSettings.remote_days_allowed} remote days this week`}><AlertTriangle size={10} className="mr-0.5 inline" />{remote} WFH</span>
+                                : <span>{remote} WFH</span>)}
                             </span>
                           </div>
                         </div>
@@ -920,7 +995,7 @@ export function ScheduleBoard() {
           open={!!smart}
           onOpenChange={(o) => !o && setSmart(null)}
           title="Smart assign"
-          description={`Fills the empty cells for the ${rows.length} people in view, using their preferences for this week. Highest score goes first. Cells that already have something stay as they are, and you can undo it.`}
+          description={`Fills the empty cells for the ${rows.length} people in view, using their preferences for this week. Fixed days off go in first, then the highest owed points go first. Cells that already have something stay as they are, and you can undo it.`}
           footer={
             <>
               <Button variant="ghost" onClick={() => setSmart(null)}>Cancel</Button>
@@ -945,7 +1020,7 @@ export function ScheduleBoard() {
                 ))}
               </div>
               <div>
-                <div className="mb-1 text-[11px] font-medium text-text-3">Served first</div>
+                <div className="mb-1 text-[11px] font-medium text-text-3">Served first · owed points</div>
                 <div className="max-h-40 overflow-y-auto rounded-xl border border-line">
                   {smart.plan.order.slice(0, 20).map(({ person, score }, i) => (
                     <div key={person.id} className="flex items-center gap-2 border-b border-line px-3 py-1.5 last:border-b-0">
@@ -957,6 +1032,7 @@ export function ScheduleBoard() {
                   ))}
                 </div>
               </div>
+              {smart.plan.stats.offFixed > 0 && <p className="flex items-center gap-1.5 rounded-xl bg-ok/10 px-3 py-2 text-[12px] text-ok"><CalendarCheck2 size={12} /> {smart.plan.stats.offFixed} fixed days off will be placed. Those people get one more day off this week.</p>}
               {customStaffing && <p className="flex items-center gap-1.5 rounded-xl bg-accent/10 px-3 py-2 text-[12px] text-accent"><SlidersHorizontal size={12} /> Using this week&apos;s custom staffing and coverage, not the team defaults.</p>}
               {smart.prefs === 0 && <p className="rounded-xl bg-warn/10 px-3 py-2 text-[12px] text-warn">No one has submitted preferences for this week yet. Smart assign will still fill the gaps using staffing needs.</p>}
             </div>

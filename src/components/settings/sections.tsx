@@ -12,6 +12,8 @@ import { fmtSeg, hours, segMinutes } from "@/lib/time";
 import { alpha } from "../schedule/logic";
 import { cn } from "@/lib/cn";
 import { Select, TimeInput } from "../pickers";
+import { DEFAULT_SETTINGS, type PrefSettings } from "@/lib/preferences";
+import { FixedOffSettingsCard } from "./fixed-off-settings";
 
 type P = { data: WorkspaceData; reload: () => void };
 
@@ -559,11 +561,6 @@ export function StaffingSection({ data, reload }: P) {
 }
 
 // ───────────────── Preferences & scoring ─────────────────
-type PrefSettings = {
-  workspace_id: string; opens_days_before: number; closes_weekday: number; shift_choice_mode: "optional" | "p1" | "p1p2";
-  dayoff_choice_mode: "optional" | "p1" | "p1p2"; working_days_per_week: number; remote_days_allowed: number; shift_weight: number;
-  p1_miss_points: number; p2_miss_points: number; granted_relief_points: number; lookback_weeks: number; min_working_days: number;
-};
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 export function PreferencesSection() {
@@ -572,7 +569,7 @@ export function PreferencesSection() {
   const [saving, setSaving] = useState(false);
   useEffect(() => {
     supabase().from("preference_settings").select("*").eq("workspace_id", workspace.id).maybeSingle()
-      .then(({ data }: { data: unknown }) => setS((data as PrefSettings) ?? ({ workspace_id: workspace.id, opens_days_before: 14, closes_weekday: 4, shift_choice_mode: "optional", dayoff_choice_mode: "optional", working_days_per_week: 6, remote_days_allowed: 2, shift_weight: 70, p1_miss_points: 2, p2_miss_points: 1, granted_relief_points: 1, lookback_weeks: 2, min_working_days: 3 })));
+      .then(({ data }: { data: unknown }) => setS((data as PrefSettings) ?? DEFAULT_SETTINGS(workspace.id)));
   }, [workspace.id]);
   if (!s) return null;
   const set = (p: Partial<PrefSettings>) => setS({ ...s, ...p });
@@ -617,10 +614,17 @@ export function PreferencesSection() {
             {num("working_days_per_week", "Working days per week", "Smart assign gives the rest as days off")}
             {num("remote_days_allowed", "Remote days allowed", "Per week; 0 turns remote requests off")}
           </div>
+          <label className="flex items-center justify-between gap-4 rounded-xl bg-surface-2 px-4 py-3">
+            <span>
+              <span className="block text-[13px] font-medium">Warn about too many remote days</span>
+              <span className="block text-[11px] text-text-3">The schedule flags anyone with more than {s.remote_days_allowed} remote {s.remote_days_allowed === 1 ? "day" : "days"} in a week. It only warns; nothing is blocked.</span>
+            </span>
+            <Switch checked={s.remote_warning} onChange={(v) => set({ remote_warning: v })} label="Warn about too many remote days" />
+          </label>
         </div>
       </Card>
 
-      <Card title="Scoring" description="Each agent builds up points when they don't get what they asked for. The highest score is served first next time.">
+      <Card title="Owed points" description="Each agent builds up owed points when they don't get what they asked for. Whoever is owed the most is served first next time.">
         <div className="grid gap-5">
           <Field label="How much each part counts">
             <input type="range" min={0} max={100} step={5} value={s.shift_weight} onChange={(e) => set({ shift_weight: Number(e.target.value) })} className="w-full max-w-md accent-[var(--accent)]" />
@@ -632,18 +636,19 @@ export function PreferencesSection() {
             {num("granted_relief_points", "Got 1st choice", "Points taken off", 0.5)}
           </div>
           <div className="grid grid-cols-2 gap-4">
-            {num("lookback_weeks", "Look back", "Weeks counted when ranking who's served first")}
+            {num("lookback_weeks", "Look back", "Weeks counted when ranking who's served first (default 4)")}
             {num("min_working_days", "Minimum working days", "Weeks with fewer working days don't count")}
           </div>
           <div className="flex gap-3 rounded-xl bg-surface-2 p-4 text-[12px] leading-relaxed text-text-2">
             <Info size={15} className="mt-0.5 shrink-0 text-accent" />
             <div>
-              <b className="text-text">Example.</b> An agent gets their 2nd-choice shift and their 1st-choice day off. Shift: {s.p1_miss_points} × {s.shift_weight}% = <b className="text-text">+{exShift.toFixed(2)}</b>. Day off: −{s.granted_relief_points} × {100 - s.shift_weight}% = <b className="text-text">{exDay.toFixed(2)}</b>. That week adds <b className="text-text">{(exShift + exDay) > 0 ? "+" : ""}{(exShift + exDay).toFixed(2)}</b> to their score. Getting neither choice adds {s.p1_miss_points} + {s.p2_miss_points} for that part. Scores are saved when a week is published.
+              <b className="text-text">Example.</b> An agent gets their 2nd-choice shift and their 1st-choice day off. Shift: {s.p1_miss_points} × {s.shift_weight}% = <b className="text-text">+{exShift.toFixed(2)}</b>. Day off: −{s.granted_relief_points} × {100 - s.shift_weight}% = <b className="text-text">{exDay.toFixed(2)}</b>. That week adds <b className="text-text">{(exShift + exDay) > 0 ? "+" : ""}{(exShift + exDay).toFixed(2)}</b> to their owed points. Getting neither choice adds {s.p1_miss_points} + {s.p2_miss_points} for that part. Owed points are saved when a week is published; approved swaps don&apos;t change them.
             </div>
           </div>
         </div>
       </Card>
       <div><Button variant="primary" loading={saving} onClick={save}>Save rules</Button></div>
+      <FixedOffSettingsCard />
     </div>
   );
 }

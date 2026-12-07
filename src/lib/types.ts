@@ -42,6 +42,7 @@ export const PERMISSIONS: { key: string; label: string; hint: string }[] = [
   { key: "schedule.edit", label: "Edit schedule", hint: "Change draft cells" },
   { key: "schedule.publish", label: "Publish schedule", hint: "Make a week visible to agents" },
   { key: "schedule.counts", label: "See shift counts", hint: "Shift counts table and per-team “on shift” totals" },
+  { key: "swaps.approve", label: "Approve swaps", hint: "Approve or reject shift swaps agents agreed between them" },
   { key: "notes.private", label: "Private notes", hint: "Read and write planner-only notes" },
   { key: "keys.manage", label: "Manage keys", hint: "Assign keys to anyone" },
   { key: "leave.approve", label: "Approve leave", hint: "Approve or reject requests" },
