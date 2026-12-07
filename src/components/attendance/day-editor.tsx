@@ -8,17 +8,17 @@
 import { useEffect, useMemo, useState } from "react";
 import { format, parseISO } from "date-fns";
 import { toast } from "sonner";
-import { Plus, Trash2, History, CalendarClock } from "lucide-react";
+import { Plus, Trash2, History, CalendarClock, Coffee, Users } from "lucide-react";
 import { Button, Field, Input, Sheet, Textarea } from "../ui";
 import { supabase } from "@/lib/supabase/client";
 import { cn } from "@/lib/cn";
 import {
-  fmtClock, fmtMins, hhmmIn, zonedIso,
-  type AttBreak, type AttCorrection, type AttDay, type AttShift,
+  fmtClock, fmtMins, hhmmIn, isMeeting, segList, zonedIso,
+  type AttBreak, type AttCorrection, type AttDay, type AttShift, type SegKind, type WantSeg,
 } from "@/lib/attendance";
 
 export type EditorMode = "request" | "self" | "lead";
-type B = { s: string; e: string };
+type B = { s: string; e: string; k: SegKind };
 
 export function DayEditor({
   open, onOpenChange, mode, person, date, tz, shift, day, breaks, pending, onSaved,
@@ -40,11 +40,11 @@ export function DayEditor({
     if (!open) return;
     if (pending) {
       setIn(hhmmIn(pending.want_clock_in, tz)); setOut(hhmmIn(pending.want_clock_out, tz));
-      setBrks(pending.want_breaks.map((b) => ({ s: hhmmIn(b.start, tz), e: hhmmIn(b.end, tz) })));
+      setBrks(pending.want_breaks.map((b) => ({ s: hhmmIn(b.start, tz), e: hhmmIn(b.end, tz), k: b.kind ?? "break" })));
       setReason(pending.reason);
     } else {
       setIn(hhmmIn(day?.clock_in, tz)); setOut(hhmmIn(day?.clock_out, tz));
-      setBrks(breaks.map((b) => ({ s: hhmmIn(b.started_at, tz), e: hhmmIn(b.ended_at, tz) })));
+      setBrks(breaks.map((b) => ({ s: hhmmIn(b.started_at, tz), e: hhmmIn(b.ended_at, tz), k: b.kind ?? "break" })));
       setReason("");
     }
   }, [open, pending, day, breaks, tz]);
@@ -55,11 +55,14 @@ export function DayEditor({
   const wanted = useMemo(() => ({
     p_in: inT ? zonedIso(date, inT, tz) : null,
     p_out: inT ? at(outT) : null,
-    p_breaks: inT ? brks.filter((b) => b.s).map((b) => ({ start: at(b.s), end: at(b.e) })) : [],
+    p_breaks: inT ? brks.filter((b) => b.s).map((b) => ({ start: at(b.s)!, end: at(b.e), kind: b.k }))
+      .sort((a, b) => a.start.localeCompare(b.start)) : [],
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [inT, outT, brks, date, tz]);
 
-  const breakMin = wanted.p_breaks.reduce((n, b) => n + (b.end && b.start ? (Date.parse(b.end) - Date.parse(b.start)) / 60_000 : 0), 0);
+  const segMin = (meeting: boolean) => wanted.p_breaks.filter((b) => isMeeting(b) === meeting)
+    .reduce((n, b) => n + (b.end && b.start ? (Date.parse(b.end) - Date.parse(b.start)) / 60_000 : 0), 0);
+  const breakMin = segMin(false), meetMin = segMin(true);
   // Still working (no clock-out): count up to now.
   const workedMin = wanted.p_in ? ((wanted.p_out ? Date.parse(wanted.p_out) : openedAt) - Date.parse(wanted.p_in)) / 60_000 - breakMin : null;
 
@@ -129,15 +132,24 @@ export function DayEditor({
 
         <div>
           <div className="mb-1.5 flex items-center justify-between">
-            <span className="text-[12px] font-medium text-text-2">Breaks</span>
-            <Button size="sm" variant="ghost" disabled={!inT} onClick={() => setBrks([...brks, { s: "", e: "" }])}><Plus size={13} /> Add break</Button>
+            <span className="text-[12px] font-medium text-text-2">Breaks and meetings</span>
+            <span className="flex gap-1">
+              <Button size="sm" variant="ghost" disabled={!inT} onClick={() => setBrks([...brks, { s: "", e: "", k: "break" }])}><Plus size={13} /> Break</Button>
+              <Button size="sm" variant="ghost" disabled={!inT} onClick={() => setBrks([...brks, { s: "", e: "", k: "meeting" }])}><Plus size={13} /> Meeting</Button>
+            </span>
           </div>
           {brks.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-line px-3 py-2.5 text-[12px] text-text-3">No breaks.</p>
+            <p className="rounded-xl border border-dashed border-line px-3 py-2.5 text-[12px] text-text-3">No breaks or meetings.</p>
           ) : (
             <div className="grid gap-2">
               {brks.map((b, i) => (
-                <div key={i} className="grid grid-cols-[1fr_auto_1fr_auto] items-center gap-2">
+                <div key={i} className="grid grid-cols-[92px_1fr_auto_1fr_auto] items-center gap-2">
+                  <button type="button" title="Switch between break and meeting"
+                    onClick={() => setBrks(brks.map((x, j) => j === i ? { ...x, k: x.k === "meeting" ? "break" : "meeting" } : x))}
+                    className={cn("press flex h-8 items-center gap-1.5 rounded-lg px-2 text-[12px] font-medium",
+                      b.k === "meeting" ? "bg-sky-500/15 text-sky-500" : "bg-accent/12 text-accent")}>
+                    {b.k === "meeting" ? <><Users size={12} /> Meeting</> : <><Coffee size={12} /> Break</>}
+                  </button>
                   <Input type="time" value={b.s} aria-label={`Break ${i + 1} start`} onChange={(e) => setBrks(brks.map((x, j) => j === i ? { ...x, s: e.target.value } : x))} />
                   <span className="text-text-3">–</span>
                   <Input type="time" value={b.e} aria-label={`Break ${i + 1} end`} onChange={(e) => setBrks(brks.map((x, j) => j === i ? { ...x, e: e.target.value } : x))} />
@@ -148,9 +160,10 @@ export function DayEditor({
           )}
         </div>
 
-        <div className="grid grid-cols-2 gap-2 text-[12px]">
+        <div className="grid grid-cols-3 gap-2 text-[12px]">
           <div className="rounded-xl bg-surface-2 px-3 py-2"><div className="text-text-3">{wanted.p_in && !wanted.p_out ? "Worked so far" : "Worked"}</div><div className="text-[15px] font-semibold tabular-nums">{workedMin === null ? "–" : fmtMins(Math.max(0, workedMin))}</div></div>
           <div className="rounded-xl bg-surface-2 px-3 py-2"><div className="text-text-3">Break</div><div className="text-[15px] font-semibold tabular-nums">{fmtMins(breakMin)}</div></div>
+          <div className="rounded-xl bg-surface-2 px-3 py-2"><div className="text-text-3">Meetings</div><div className="text-[15px] font-semibold tabular-nums">{fmtMins(meetMin)}</div></div>
         </div>
 
         <Field label={mode === "lead" ? "Note (optional)" : mode === "request" ? "Reason" : "Reason (optional)"}>
@@ -172,7 +185,7 @@ export function DayEditor({
 
 // ── History of a day: every clock action, request and change, with before → after. ──
 type Ev = { id: string; action: string; at: string; actor_id: string | null; person_id: string; detail: Record<string, unknown> | null };
-type Snap = { clock_in: string | null; clock_out: string | null; breaks: { start: string; end: string | null }[] };
+type Snap = { clock_in: string | null; clock_out: string | null; breaks: WantSeg[] };
 
 export function DayHistory({ dayId, tz }: { dayId: string; tz: string }) {
   const [evs, setEvs] = useState<Ev[] | null>(null);
@@ -199,8 +212,8 @@ export function DayHistory({ dayId, tz }: { dayId: string; tz: string }) {
     const out: string[] = [];
     if (b.clock_in !== a.clock_in) out.push(`In ${t(b.clock_in)} → ${t(a.clock_in)}`);
     if (b.clock_out !== a.clock_out) out.push(`Out ${t(b.clock_out)} → ${t(a.clock_out)}`);
-    const bs = (x: Snap) => x.breaks.map((k) => `${t(k.start)}–${t(k.end)}`).join(", ") || "none";
-    if (bs(b) !== bs(a)) out.push(`Breaks ${bs(b)} → ${bs(a)}`);
+    const bs = (x: Snap) => segList(x.breaks, t);
+    if (bs(b) !== bs(a)) out.push(`Breaks/meetings ${bs(b)} → ${bs(a)}`);
     return out.join(" · ") || "No change";
   };
   const label = (e: Ev) => {
@@ -210,6 +223,8 @@ export function DayHistory({ dayId, tz }: { dayId: string; tz: string }) {
       case "clock_out": return "Clocked out";
       case "break_start": return "Started a break";
       case "break_end": return (e.detail as { auto?: boolean } | null)?.auto ? "Break ended at clock-out" : "Ended the break";
+      case "meeting_start": return "Started a meeting";
+      case "meeting_end": return (e.detail as { auto?: boolean } | null)?.auto ? "Meeting ended at clock-out" : "Ended the meeting";
       case "correction_requested": return "Asked for a correction";
       case "correction_approved": return `Correction approved${by ? ` by ${by}` : ""}`;
       case "correction_rejected": return `Correction rejected${by ? ` by ${by}` : ""}`;

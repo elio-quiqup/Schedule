@@ -25,28 +25,32 @@ export type AttDay = {
   id: string; workspace_id: string; person_id: string; date: string;
   clock_in: string | null; clock_out: string | null; shift: AttShift | null;
 };
-export type AttBreak = { id: string; day_id: string; started_at: string; ended_at: string | null };
+export type SegKind = "break" | "meeting";
+/** A pause in the day: a break (unpaid, has an allowance) or a meeting (counts as work). */
+export type AttBreak = { id: string; day_id: string; started_at: string; ended_at: string | null; kind?: SegKind };
+export type WantSeg = { start: string; end: string | null; kind?: SegKind };
+export const isMeeting = (b: { kind?: SegKind }) => b.kind === "meeting";
 export type AttToday = {
   now: string; date: string; timezone: string; shift: AttShift | null; day: AttDay | null;
-  open_break: AttBreak | null; break_used_min: number; settings: AttSettings | null;
+  open_break: AttBreak | null; breaks?: AttBreak[]; break_used_min: number; meeting_used_min?: number; settings: AttSettings | null;
 };
 
 /** A correction: the whole day as the person wants it. */
 export type AttCorrection = {
   id: string; workspace_id: string; person_id: string; date: string;
-  want_clock_in: string | null; want_clock_out: string | null; want_breaks: { start: string; end: string | null }[];
+  want_clock_in: string | null; want_clock_out: string | null; want_breaks: WantSeg[];
   reason: string; status: "pending" | "approved" | "rejected" | "cancelled";
   created_at: string; decided_by: string | null; decided_at: string | null; decision_note: string | null;
 };
 
-export type AttState = "upcoming" | "not_in" | "working" | "on_break" | "done" | "absent" | "off" | "optional";
+export type AttState = "upcoming" | "not_in" | "working" | "on_break" | "in_meeting" | "done" | "absent" | "off" | "optional";
 export const STATE_LABEL: Record<AttState, string> = {
-  upcoming: "Not started", not_in: "Not clocked in", working: "Working", on_break: "On break",
+  upcoming: "Not started", not_in: "Not clocked in", working: "Working", on_break: "On break", in_meeting: "In a meeting",
   done: "Clocked out", absent: "No-show", off: "Not scheduled", optional: "Optional",
 };
 export const STATE_TONE: Record<AttState, string> = {
   upcoming: "bg-surface-3 text-text-2", not_in: "bg-warn/15 text-warn", working: "bg-ok/15 text-ok",
-  on_break: "bg-accent/15 text-accent", done: "bg-surface-3 text-text-2", absent: "bg-bad/15 text-bad", off: "bg-surface-2 text-text-3",
+  on_break: "bg-accent/15 text-accent", in_meeting: "bg-sky-500/15 text-sky-500", done: "bg-surface-3 text-text-2", absent: "bg-bad/15 text-bad", off: "bg-surface-2 text-text-3",
   optional: "bg-surface-2 text-text-3",
 };
 
@@ -61,11 +65,15 @@ const MIN = 60_000;
 const t = (s: string) => new Date(s).getTime();
 export const minsBetween = (a: number, b: number) => Math.round((b - a) / MIN);
 
-export function breakMinutes(breaks: AttBreak[], now: number): number {
-  return breaks.reduce((n, b) => n + Math.max(0, (b.ended_at ? t(b.ended_at) : now) - t(b.started_at)) / MIN, 0);
+function segMinutes(breaks: AttBreak[], now: number, meeting: boolean): number {
+  return breaks.filter((b) => isMeeting(b) === meeting)
+    .reduce((n, b) => n + Math.max(0, (b.ended_at ? t(b.ended_at) : now) - t(b.started_at)) / MIN, 0);
 }
+/** Break minutes (meetings don't count: they're work). */
+export function breakMinutes(breaks: AttBreak[], now: number): number { return segMinutes(breaks, now, false); }
+export function meetingMinutes(breaks: AttBreak[], now: number): number { return segMinutes(breaks, now, true); }
 
-/** Minutes worked = time clocked in minus breaks. */
+/** Minutes worked = time clocked in minus breaks (meetings stay in). */
 export function workedMinutes(day: AttDay | null, breaks: AttBreak[], now: number): number {
   if (!day?.clock_in) return 0;
   const end = day.clock_out ? t(day.clock_out) : now;
@@ -81,14 +89,15 @@ export function scheduledMinutes(shift: AttShift | null): number {
  *  exempt: their role doesn't have to clock in, so nothing is flagged. */
 export function evaluate(
   shift: AttShift | null, day: AttDay | null, breaks: AttBreak[], s: AttSettings, nowMs: number, exempt = false,
-): { state: AttState; flags: Flag[]; worked: number; breakUsed: number } {
+): { state: AttState; flags: Flag[]; worked: number; breakUsed: number; meetingUsed: number } {
   const flags: Flag[] = [];
   const breakUsed = Math.round(breakMinutes(breaks, nowMs));
   const worked = workedMinutes(day, breaks, nowMs);
-  const openBreak = breaks.some((b) => !b.ended_at);
+  const meetingUsed = Math.round(meetingMinutes(breaks, nowMs));
+  const open = breaks.find((b) => !b.ended_at);
 
   let state: AttState;
-  if (day?.clock_in && !day.clock_out) state = openBreak ? "on_break" : "working";
+  if (day?.clock_in && !day.clock_out) state = open ? (isMeeting(open) ? "in_meeting" : "on_break") : "working";
   else if (day?.clock_in && day.clock_out) state = "done";
   else if (exempt) state = "optional";
   else if (!shift) state = "off";
@@ -110,7 +119,12 @@ export function evaluate(
   }
   if (!shift && day?.clock_in) flags.push({ kind: "unscheduled", text: "Not on the schedule" });
   if (state === "absent") flags.push({ kind: "absent", text: "No-show" });
-  return { state, flags: exempt ? [] : flags, worked, breakUsed };
+  return { state, flags: exempt ? [] : flags, worked, breakUsed, meetingUsed };
+}
+
+/** "10:00 AM–10:15 AM, Meeting 2:00 PM–2:30 PM" for history and requests. */
+export function segList(bs: WantSeg[], fmt: (iso: string | null) => string): string {
+  return bs.map((b) => `${isMeeting(b) ? "Meeting " : ""}${fmt(b.start)}–${fmt(b.end)}`).join(", ") || "None";
 }
 
 export function fmtMins(m: number): string {

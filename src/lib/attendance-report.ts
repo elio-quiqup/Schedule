@@ -15,7 +15,7 @@ export type DayRec = {
   date: string; person_id: string; exempt: boolean; corrected: boolean;
   shift: AttShift | null; day: AttDay | null;
   state: AttState; flags: FlagKind[];
-  schedMin: number; workedMin: number; breakMin: number;
+  schedMin: number; workedMin: number; breakMin: number; meetingMin: number;
   lateMin: number; earlyMin: number; breakOverMin: number;
   missedOut: boolean; location: "onsite" | "remote" | null;
   /** Today, shift not over and not clocked out: shown, but not in hour totals yet. */
@@ -49,7 +49,7 @@ export function buildDays(rows: ReportRow[], s: AttSettings, nowMs: number, toda
       state: ev.state, flags,
       schedMin: scheduledMinutes(r.shift),
       workedMin: missedOut ? 0 : ev.worked,
-      breakMin: ev.breakUsed,
+      breakMin: ev.breakUsed, meetingMin: ev.meetingUsed,
       lateMin: f("late")?.minutes ?? 0, earlyMin: f("early")?.minutes ?? 0, breakOverMin: f("break_over")?.minutes ?? 0,
       missedOut, location: r.shift?.location ?? null, inProgress,
     };
@@ -107,7 +107,7 @@ const FLAG_TEXT: Record<FlagKind, string> = {
   late: "Late", early: "Left early", missed_out: "Missed clock-out", break_over: "Long break", unscheduled: "Not on schedule", absent: "No-show",
 };
 const STATE_TEXT: Record<AttState, string> = {
-  upcoming: "Not started", not_in: "Not clocked in", working: "Working", on_break: "On break",
+  upcoming: "Not started", not_in: "Not clocked in", working: "Working", on_break: "On break", in_meeting: "In a meeting",
   done: "Clocked out", absent: "No-show", off: "Not scheduled", optional: "Optional",
 };
 
@@ -132,14 +132,14 @@ export function dailyTable(days: DayRec[], name: (id: string) => string, team: (
   const t = (s: string | null | undefined) => (s ? fmtClock(s, tz) : "");
   return {
     name: "Daily",
-    header: ["Date", "Person", "Team", "Shift start", "Shift end", "Where", "Clock in", "Clock out", "Break (min)",
+    header: ["Date", "Person", "Team", "Shift start", "Shift end", "Where", "Clock in", "Clock out", "Break (min)", "Meetings (min)",
       "Scheduled hours", "Worked hours", "Status", "Flags", "Late (min)", "Left early (min)", "Fixed later", "Attendance optional"],
-    widths: [11, 20, 16, 10, 10, 8, 10, 10, 9, 10, 10, 14, 28, 9, 10, 9, 10],
-    formats: [undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, "0.00", "0.00"],
+    widths: [11, 20, 16, 10, 10, 8, 10, 10, 9, 10, 10, 10, 14, 28, 9, 10, 9, 10],
+    formats: [undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, "0.00", "0.00"],
     rows: days.map((d) => [
       d.date, name(d.person_id), team(d.person_id), t(d.shift?.start), t(d.shift?.end),
       d.location === "remote" ? "Remote" : d.location === "onsite" ? "Onsite" : "",
-      t(d.day?.clock_in), t(d.day?.clock_out), Math.round(d.breakMin),
+      t(d.day?.clock_in), t(d.day?.clock_out), Math.round(d.breakMin), Math.round(d.meetingMin),
       hrs(d.schedMin), hrs(d.workedMin), STATE_TEXT[d.state], d.flags.map((f) => FLAG_TEXT[f]).join(", "),
       d.lateMin || null, d.earlyMin || null, d.corrected ? "Yes" : "", d.exempt ? "Yes" : "",
     ]),
@@ -151,11 +151,11 @@ export function correctionsTable(cs: AttCorrection[], name: (id: string) => stri
   const when = (s: string | null) => (s ? `${todayIn(tz, new Date(s))} ${fmtClock(s, tz)}` : "");
   return {
     name: "Corrections",
-    header: ["Day", "Person", "Asked at", "Clock in asked", "Clock out asked", "Breaks asked", "Reason", "Status", "Decided by", "Decided at", "Note"],
+    header: ["Day", "Person", "Asked at", "Clock in asked", "Clock out asked", "Breaks / meetings asked", "Reason", "Status", "Decided by", "Decided at", "Note"],
     widths: [11, 20, 18, 12, 12, 22, 36, 10, 18, 18, 30],
     rows: cs.map((c) => [
       c.date, name(c.person_id), when(c.created_at), t(c.want_clock_in), t(c.want_clock_out),
-      c.want_breaks.map((b) => `${t(b.start)}–${t(b.end)}`).join(", "), c.reason,
+      c.want_breaks.map((b) => `${b.kind === "meeting" ? "Meeting " : ""}${t(b.start)}–${t(b.end)}`).join(", "), c.reason,
       c.status === "approved" ? (c.decided_by === c.person_id ? "Self-fixed" : "Approved") : c.status === "rejected" ? "Rejected" : "Waiting",
       c.decided_by && c.decided_by !== c.person_id ? name(c.decided_by) : "", when(c.decided_at), c.decision_note ?? "",
     ]),

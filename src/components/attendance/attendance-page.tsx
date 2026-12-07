@@ -1,6 +1,7 @@
 "use client";
 // Attendance page.
-//  - Team (leads with attendance.manage): everyone's status for a date, live. Click a row to edit the day.
+//  - Team (leads with attendance.manage): everyone's status for a date, live, as cards grouped by team
+//    (or a list). "Adjust times" fixes one clock-in, clock-out, break or meeting.
 //  - Requests (leads): correction requests to approve or reject.
 //  - My attendance (everyone): your own week, shift vs clock times, with flags, and "Fix" to correct a day.
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -8,12 +9,14 @@ import { addDays, format, parseISO } from "date-fns";
 import { toast } from "sonner";
 import {
   AlertTriangle, Building2, CalendarDays, ChevronLeft, ChevronRight, Home as HomeIcon, Users, Inbox, Pencil, Clock3,
+  Coffee, Video, LogIn, LogOut, Sun, Search, LayoutGrid, List, SlidersHorizontal,
 } from "lucide-react";
 import { useApp } from "../app-context";
 import { Button, Card, Segmented, Skeleton } from "../ui";
 import { DatePicker, Select } from "../pickers";
 import { ClockCard } from "./clock-card";
 import { DayEditor, type EditorMode } from "./day-editor";
+import { AdjustDialog } from "./adjust-dialog";
 import { Requests, usePendingCount } from "./requests";
 import { supabase } from "@/lib/supabase/client";
 import { useWorkspaceData } from "@/lib/use-workspace-data";
@@ -21,11 +24,11 @@ import { cn } from "@/lib/cn";
 import { can, type Person } from "@/lib/types";
 import { iso, weekDays, weekStartOf } from "@/lib/time";
 import {
-  DEFAULT_ATT_SETTINGS, FLAG_LABEL, STATE_LABEL, STATE_TONE, evaluate, fmtClock, fmtMins, scheduledMinutes, todayIn,
+  DEFAULT_ATT_SETTINGS, FLAG_LABEL, STATE_LABEL, STATE_TONE, evaluate, fmtClock, fmtMins, isMeeting, scheduledMinutes, todayIn,
   type AttBreak, type AttCorrection, type AttDay, type AttSettings, type AttShift, type AttState, type FlagKind,
 } from "@/lib/attendance";
 
-type Row = { date?: string; person_id?: string; exempt?: boolean; shift: AttShift | null; day: AttDay | null; breaks: AttBreak[] };
+type Row = { date?: string; person_id?: string; exempt?: boolean; cell?: string | null; shift: AttShift | null; day: AttDay | null; breaks: AttBreak[] };
 
 function useAttSettings(workspaceId: string) {
   const [s, setS] = useState<AttSettings>(DEFAULT_ATT_SETTINGS(workspaceId));
@@ -67,24 +70,46 @@ export function AttendancePage() {
 }
 
 // ── Team: one day, everyone ──
-const STATE_ORDER: AttState[] = ["absent", "not_in", "on_break", "working", "upcoming", "done", "optional", "off"];
+const STATE_ORDER: AttState[] = ["absent", "not_in", "on_break", "in_meeting", "working", "upcoming", "done", "optional", "off"];
+type Tile = "all" | "working" | "on_break" | "in_meeting" | "not_in" | "absent" | "done" | "leave" | "dayoff";
+type Filter = Tile | FlagKind;
+const PER_ROW: Record<string, string> = { "2": "xl:grid-cols-2", "3": "xl:grid-cols-3", "4": "xl:grid-cols-4" };
 
 function TeamDay() {
   const { workspace } = useApp();
   const { data } = useWorkspaceData(workspace.id);
   const settings = useAttSettings(workspace.id);
-  const now = useNow();
+  const now = useNow(15_000);
   const tz = workspace.timezone;
   const [date, setDate] = useState(() => todayIn(tz));
   const [team, setTeam] = useState("all");
-  const [filter, setFilter] = useState<AttState | FlagKind | "all">("all");
+  const [q, setQ] = useState("");
+  const [filter, setFilter] = useState<Filter>("all");
+  const [view, setView] = useState<"cards" | "list">("cards");
+  const [perRow, setPerRow] = useState("3");
   const [rows, setRows] = useState<Row[] | null>(null);
+  const [pending, setPending] = useState<AttCorrection[]>([]);
+  const [adjusting, setAdjusting] = useState<Row | null>(null);
   const [editing, setEditing] = useState<Row | null>(null);
 
+  // Remember the layout per browser.
+  useEffect(() => {
+    const v = localStorage.getItem("att-board-view"), n = localStorage.getItem("att-board-per-row");
+    if (v === "cards" || v === "list") setView(v);
+    if (n && PER_ROW[n]) setPerRow(n);
+  }, []);
+  const pickView = (v: "cards" | "list") => { setView(v); localStorage.setItem("att-board-view", v); };
+  const pickPerRow = (n: string) => { setPerRow(n); localStorage.setItem("att-board-per-row", n); };
+
   const load = useCallback(async () => {
-    const { data: res, error } = await supabase().rpc("att_board", { p_ws: workspace.id, p_date: date });
+    const sb = supabase();
+    const [{ data: res, error }, { data: corr }] = await Promise.all([
+      sb.rpc("att_board", { p_ws: workspace.id, p_date: date }),
+      sb.from("attendance_corrections").select("*").eq("workspace_id", workspace.id).eq("date", date).eq("status", "pending"),
+    ]);
     if (error) { toast.error("Couldn't load attendance", { description: error.message }); return; }
     setRows((res ?? []) as Row[]);
+    setPending((corr ?? []) as AttCorrection[]);
   }, [workspace.id, date]);
   useEffect(() => { setRows(null); load(); }, [load]);
   useEffect(() => {
@@ -92,107 +117,273 @@ function TeamDay() {
     const ch = sb.channel(`att-board-${workspace.id}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "attendance_days", filter: `workspace_id=eq.${workspace.id}` }, () => load())
       .on("postgres_changes", { event: "*", schema: "public", table: "attendance_breaks" }, () => load())
+      .on("postgres_changes", { event: "*", schema: "public", table: "attendance_corrections", filter: `workspace_id=eq.${workspace.id}` }, () => load())
       .subscribe();
     return () => { sb.removeChannel(ch); };
   }, [workspace.id, load]);
 
   const people = useMemo(() => new Map((data?.people ?? []).map((p) => [p.id, p])), [data]);
-  const evaluated = useMemo(() => (rows ?? []).map((r) => ({
-    r, p: people.get(r.person_id!), ...evaluate(r.shift, r.day, r.breaks, settings, now, !!r.exempt),
-  })).filter((x) => x.p && (team === "all" || x.p.team_id === team)), [rows, people, settings, now, team]);
+  const positions = useMemo(() => new Map((data?.positions ?? []).map((p) => [p.id, p.name])), [data]);
+  const teams = useMemo(() => (data?.teams ?? []).filter((t) => !t.archived), [data]);
+
+  const evaluated = useMemo(() => (rows ?? []).map((r) => {
+    const e = evaluate(r.shift, r.day, r.breaks, settings, now, !!r.exempt);
+    const leave = !r.day?.clock_in && !!r.cell && ["leave", "sick", "pending_leave"].includes(r.cell);
+    const tile: Tile = leave ? "leave"
+      : e.state === "working" || e.state === "on_break" || e.state === "in_meeting" || e.state === "done" || e.state === "absent" ? e.state
+      : e.state === "upcoming" || e.state === "not_in" ? "not_in" : "dayoff";
+    return { r, p: people.get(r.person_id!), tile, ...e };
+  }).filter((x) => x.p && (team === "all" || x.p.team_id === team)), [rows, people, settings, now, team]);
 
   const counts = useMemo(() => {
     const c = new Map<string, number>();
     for (const e of evaluated) {
-      c.set(e.state, (c.get(e.state) ?? 0) + 1);
+      c.set(e.tile, (c.get(e.tile) ?? 0) + 1);
       for (const f of e.flags) if (f.kind !== "absent") c.set(f.kind, (c.get(f.kind) ?? 0) + 1);
     }
     return c;
   }, [evaluated]);
 
+  const needle = q.trim().toLowerCase();
   const shown = evaluated
-    .filter((e) => filter === "all" || e.state === filter || e.flags.some((f) => f.kind === filter))
-    .filter((e) => filter !== "all" || e.state !== "off" || e.r.day) // hide people with no shift and no clock-in unless filtered
-    .filter((e) => filter !== "all" || e.state !== "optional" || e.r.shift) // optional people show only when scheduled
+    .filter((e) => filter === "all" || e.tile === filter || e.flags.some((f) => f.kind === filter))
+    .filter((e) => !needle || e.p!.display_name.toLowerCase().includes(needle) || e.p!.full_name.toLowerCase().includes(needle))
     .sort((a, b) => STATE_ORDER.indexOf(a.state) - STATE_ORDER.indexOf(b.state)
-      || (a.r.shift?.start ?? "").localeCompare(b.r.shift?.start ?? "")
+      || (a.r.shift?.start ?? "~").localeCompare(b.r.shift?.start ?? "~")
       || a.p!.display_name.localeCompare(b.p!.display_name));
+  // One section per team, in the teams' order; people without a team last.
+  const groups = [...teams.map((t) => ({ id: t.id, name: t.name, color: t.color })), { id: "", name: "No team", color: "#8a8a8a" }]
+    .map((g) => ({ ...g, items: shown.filter((e) => (e.p!.team_id ?? "") === g.id) }))
+    .filter((g) => g.items.length > 0);
   const isToday = date === todayIn(tz);
+  const pendingFor = (pid: string) => pending.find((c) => c.person_id === pid) ?? null;
 
-  const chips: { key: AttState | FlagKind | "all"; label: string; tone: string }[] = [
-    { key: "all", label: "Everyone on shift", tone: "" },
-    { key: "working", label: STATE_LABEL.working, tone: "text-ok" },
-    { key: "on_break", label: STATE_LABEL.on_break, tone: "text-accent" },
-    { key: "not_in", label: STATE_LABEL.not_in, tone: "text-warn" },
-    { key: "absent", label: STATE_LABEL.absent, tone: "text-bad" },
-    { key: "late", label: FLAG_LABEL.late, tone: "text-warn" },
-    { key: "early", label: FLAG_LABEL.early, tone: "text-warn" },
-    { key: "break_over", label: FLAG_LABEL.break_over, tone: "text-warn" },
-    { key: "missed_out", label: FLAG_LABEL.missed_out, tone: "text-bad" },
-    { key: "unscheduled", label: FLAG_LABEL.unscheduled, tone: "text-text-2" },
-    { key: "done", label: STATE_LABEL.done, tone: "text-text-2" },
+  const tiles: { key: Tile; label: string; icon: React.ReactNode; tone?: string }[] = [
+    { key: "all", label: "Everyone", icon: <Users size={13} /> },
+    { key: "working", label: "Working", icon: <Clock3 size={13} />, tone: "text-ok" },
+    { key: "on_break", label: "On a break", icon: <Coffee size={13} />, tone: "text-accent" },
+    { key: "in_meeting", label: "In a meeting", icon: <Video size={13} />, tone: "text-sky-500" },
+    { key: "not_in", label: "Not clocked in", icon: <LogIn size={13} />, tone: "text-warn" },
+    { key: "absent", label: "No-show", icon: <AlertTriangle size={13} />, tone: "text-bad" },
+    { key: "done", label: "Clocked out", icon: <LogOut size={13} /> },
+    { key: "leave", label: "Leave", icon: <CalendarDays size={13} /> },
+    { key: "dayoff", label: "Off", icon: <Sun size={13} /> },
+  ];
+  const flagChips: { key: FlagKind; tone: string }[] = [
+    { key: "late", tone: "text-warn" }, { key: "early", tone: "text-warn" }, { key: "break_over", tone: "text-warn" },
+    { key: "missed_out", tone: "text-bad" }, { key: "unscheduled", tone: "text-text-2" },
   ];
 
   return (
     <>
       <div className="mt-5 flex flex-wrap items-center gap-2">
-        <Button size="sm" variant="secondary" aria-label="Previous day" onClick={() => setDate(iso(addDays(parseISO(date), -1)))}><ChevronLeft size={15} /></Button>
-        <DatePicker value={date} onChange={setDate} align="start">
-          <button className="press flex h-8 items-center gap-2 rounded-lg border border-line bg-surface-2 px-3 text-[13px] font-medium hover:border-line-strong">
-            <CalendarDays size={14} className="text-text-3" />{format(parseISO(date), "EEEE d MMM")}{isToday && <span className="text-text-3">· today</span>}
-          </button>
-        </DatePicker>
-        <Button size="sm" variant="secondary" aria-label="Next day" onClick={() => setDate(iso(addDays(parseISO(date), 1)))}><ChevronRight size={15} /></Button>
-        {!isToday && <Button size="sm" variant="ghost" onClick={() => setDate(todayIn(tz))}>Today</Button>}
-        <Select size="sm" ariaLabel="Team" className="ml-2 w-40" value={team} onChange={setTeam}
-          options={[{ value: "all", label: "All teams" }, ...(data?.teams ?? []).filter((t) => !t.archived).map((t) => ({ value: t.id, label: t.name, color: t.color }))]} />
-      </div>
-
-      <div className="mt-3 flex flex-wrap gap-1.5">
-        {chips.filter((c) => c.key === "all" || counts.get(c.key)).map((c) => (
-          <button
-            key={c.key} onClick={() => setFilter(c.key)} aria-pressed={filter === c.key}
-            className={cn("press flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[12px]",
-              filter === c.key ? "border-accent/60 bg-accent/10" : "border-line bg-surface hover:border-line-strong")}
-          >
-            <span className={cn("font-medium", c.tone)}>{c.label}</span>
-            {c.key !== "all" && <span className="tabular-nums text-text-3">{counts.get(c.key)}</span>}
-          </button>
-        ))}
-      </div>
-
-      <div className="mt-3 overflow-x-auto rounded-2xl border border-line bg-surface">
-        <div className="grid min-w-[960px] grid-cols-[1.6fr_1.3fr_0.8fr_1fr_0.8fr_0.8fr_0.9fr_0.8fr_1.6fr] border-b border-line px-4 py-2.5 text-[11px] font-medium text-text-3">
-          <span>Person</span><span>Shift</span><span>Where</span><span>Status</span><span>In</span><span>Out</span><span>Break</span><span>Worked</span><span>Flags</span>
+        <div className="relative">
+          <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-text-3" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a teammate…" aria-label="Find a teammate"
+            className="h-8 w-52 rounded-lg border border-line bg-surface-2 pl-8 pr-2 text-[13px] outline-none placeholder:text-text-3 focus:border-accent/60" />
         </div>
-        {rows === null || !data ? (
-          <div className="grid gap-2 p-4">{Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-9" />)}</div>
-        ) : shown.length === 0 ? (
-          <p className="p-10 text-center text-[13px] text-text-3">{filter === "all" ? "No one is on the published schedule for this day." : "No one matches this filter."}</p>
-        ) : shown.map(({ r, p, state, flags, worked, breakUsed }) => (
-          <button key={p!.id} onClick={() => setEditing(r)} title="Edit this day"
-            className="grid w-full min-w-[960px] grid-cols-[1.6fr_1.3fr_0.8fr_1fr_0.8fr_0.8fr_0.9fr_0.8fr_1.6fr] items-center border-b border-line px-4 py-2 text-left text-[13px] transition-colors last:border-b-0 hover:bg-surface-2">
-            <PersonCell p={p!} />
-            <span className="whitespace-nowrap text-text-2">{r.shift ? `${fmtClock(r.shift.start, tz)} – ${fmtClock(r.shift.end, tz)}` : <span className="text-text-3">No shift</span>}</span>
-            <Where shift={r.shift} />
-            <span><span className={cn("whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] font-medium", STATE_TONE[state])}>{STATE_LABEL[state]}</span></span>
-            <span className="tabular-nums">{fmtClock(r.day?.clock_in, tz)}</span>
-            <span className="tabular-nums">{fmtClock(r.day?.clock_out, tz)}</span>
-            <span className="tabular-nums text-text-2">{r.day?.clock_in ? `${fmtMins(breakUsed)}${r.shift?.break_minutes ? ` / ${fmtMins(r.shift.break_minutes)}` : ""}` : "–"}</span>
-            <span className="tabular-nums">{r.day?.clock_in ? fmtMins(worked) : "–"}</span>
-            <Flags flags={flags.filter((f) => f.kind !== "absent")} />
+        <Select size="sm" ariaLabel="Team" className="w-40" value={team} onChange={setTeam}
+          options={[{ value: "all", label: "All teams" }, ...teams.map((t) => ({ value: t.id, label: t.name, color: t.color }))]} />
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {isToday && <span className="flex items-center gap-1.5 text-[12px] text-text-2"><span className="size-1.5 animate-pulse rounded-full bg-ok" /> Live</span>}
+          <Button size="sm" variant="secondary" aria-label="Previous day" onClick={() => setDate(iso(addDays(parseISO(date), -1)))}><ChevronLeft size={15} /></Button>
+          <DatePicker value={date} onChange={setDate} align="end">
+            <button className="press flex h-8 items-center gap-2 rounded-lg border border-line bg-surface-2 px-3 text-[13px] font-medium hover:border-line-strong">
+              <CalendarDays size={14} className="text-text-3" />{format(parseISO(date), "EEE d MMM")}{isToday && <span className="text-text-3">· today</span>}
+            </button>
+          </DatePicker>
+          <Button size="sm" variant="secondary" aria-label="Next day" onClick={() => setDate(iso(addDays(parseISO(date), 1)))}><ChevronRight size={15} /></Button>
+          {!isToday && <Button size="sm" variant="ghost" onClick={() => setDate(todayIn(tz))}>Today</Button>}
+          {view === "cards" && (
+            <span className="hidden items-center gap-1.5 text-[12px] text-text-3 xl:flex">Per row
+              <Select size="sm" ariaLabel="Cards per row" className="w-16" value={perRow} onChange={pickPerRow}
+                options={["2", "3", "4"].map((n) => ({ value: n, label: n }))} />
+            </span>
+          )}
+          <Segmented size="sm" value={view} onChange={pickView} options={[
+            { value: "cards", label: <><LayoutGrid size={13} /> Cards</> },
+            { value: "list", label: <><List size={13} /> List</> },
+          ]} />
+        </div>
+      </div>
+
+      <div className="mt-3 grid grid-cols-[repeat(auto-fill,minmax(118px,1fr))] gap-2">
+        {tiles.map((t) => (
+          <button key={t.key} onClick={() => setFilter(t.key)} aria-pressed={filter === t.key}
+            className={cn("press rounded-xl border px-3 py-2.5 text-left transition-colors",
+              filter === t.key ? "border-accent/60 bg-accent/10" : "border-line bg-surface hover:border-line-strong")}>
+            <div className="text-[22px] font-semibold leading-tight tabular-nums">{t.key === "all" ? evaluated.length : counts.get(t.key) ?? 0}</div>
+            <div className={cn("mt-0.5 flex items-center gap-1 text-[11.5px] text-text-2", t.tone)}>{t.icon}{t.label}</div>
           </button>
         ))}
       </div>
+      {flagChips.some((c) => counts.get(c.key)) && (
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          <span className="text-[11.5px] text-text-3">Needs a look:</span>
+          {flagChips.filter((c) => counts.get(c.key)).map((c) => (
+            <button key={c.key} onClick={() => setFilter(filter === c.key ? "all" : c.key)} aria-pressed={filter === c.key}
+              className={cn("press flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[12px]",
+                filter === c.key ? "border-accent/60 bg-accent/10" : "border-line bg-surface hover:border-line-strong")}>
+              <span className={cn("font-medium", c.tone)}>{FLAG_LABEL[c.key]}</span>
+              <span className="tabular-nums text-text-3">{counts.get(c.key)}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="mt-3 flex items-center text-[11.5px] text-text-3">
+        <span>{shown.length} of {evaluated.length} people</span>
+        <span className="ml-auto">Times in {tz}</span>
+      </div>
+
+      {rows === null || !data ? (
+        <div className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-3">{Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-56 rounded-2xl" />)}</div>
+      ) : shown.length === 0 ? (
+        <p className="mt-3 rounded-2xl border border-dashed border-line p-10 text-center text-[13px] text-text-3">No one matches.</p>
+      ) : view === "cards" ? (
+        <div className="mt-2 grid gap-5">
+          {groups.map((g) => (
+            <section key={g.id || "none"}>
+              <div className="mb-2 flex items-center gap-2 border-b border-line pb-1.5">
+                <span className="size-2 rounded-full" style={{ background: g.color }} />
+                <h2 className="text-[13px] font-semibold">{g.name}</h2>
+                <span className="text-[12px] text-text-3">{g.items.length}</span>
+              </div>
+              <div className={cn("grid gap-3 md:grid-cols-2", PER_ROW[perRow])}>
+                {g.items.map((e) => (
+                  <PersonCard key={e.p!.id} e={e} tz={tz} nowMs={now} position={e.p!.position_id ? positions.get(e.p!.position_id) : undefined}
+                    pending={pendingFor(e.p!.id)} onAdjust={() => setAdjusting(e.r)} />
+                ))}
+              </div>
+            </section>
+          ))}
+        </div>
+      ) : (
+        <div className="mt-2 overflow-x-auto rounded-2xl border border-line bg-surface">
+          <div className="grid min-w-[1040px] grid-cols-[1.6fr_1.3fr_0.8fr_1fr_0.8fr_0.8fr_0.9fr_0.8fr_0.8fr_1.6fr] border-b border-line px-4 py-2.5 text-[11px] font-medium text-text-3">
+            <span>Person</span><span>Shift</span><span>Where</span><span>Status</span><span>In</span><span>Out</span><span>Break</span><span>Meetings</span><span>Worked</span><span>Flags</span>
+          </div>
+          {groups.map((g) => (
+            <div key={g.id || "none"}>
+              <div className="flex min-w-[1040px] items-center gap-2 border-b border-line bg-surface-2/60 px-4 py-1.5 text-[11.5px] font-semibold">
+                <span className="size-2 rounded-full" style={{ background: g.color }} />{g.name}<span className="font-normal text-text-3">{g.items.length}</span>
+              </div>
+              {g.items.map(({ r, p, state, flags, worked, breakUsed, meetingUsed }) => (
+                <button key={p!.id} onClick={() => setAdjusting(r)} title="Adjust times"
+                  className="grid w-full min-w-[1040px] grid-cols-[1.6fr_1.3fr_0.8fr_1fr_0.8fr_0.8fr_0.9fr_0.8fr_0.8fr_1.6fr] items-center border-b border-line px-4 py-2 text-left text-[13px] transition-colors last:border-b-0 hover:bg-surface-2">
+                  <PersonCell p={p!} />
+                  <span className="whitespace-nowrap text-text-2">{r.shift ? `${fmtClock(r.shift.start, tz)} – ${fmtClock(r.shift.end, tz)}` : <span className="text-text-3">{cellText(r.cell)}</span>}</span>
+                  <Where shift={r.shift} />
+                  <span><span className={cn("whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] font-medium", STATE_TONE[state])}>{STATE_LABEL[state]}</span></span>
+                  <span className="tabular-nums">{fmtClock(r.day?.clock_in, tz)}</span>
+                  <span className="tabular-nums">{fmtClock(r.day?.clock_out, tz)}</span>
+                  <span className="tabular-nums text-text-2">{r.day?.clock_in ? `${fmtMins(breakUsed)}${r.shift?.break_minutes ? ` / ${fmtMins(r.shift.break_minutes)}` : ""}` : "–"}</span>
+                  <span className="tabular-nums text-text-2">{r.day?.clock_in ? fmtMins(meetingUsed) : "–"}</span>
+                  <span className="tabular-nums">{r.day?.clock_in ? fmtMins(worked) : "–"}</span>
+                  <Flags flags={flags.filter((f) => f.kind !== "absent")} />
+                </button>
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {adjusting && (
+        <AdjustDialog open onOpenChange={(v) => !v && setAdjusting(null)} mode="lead"
+          person={people.get(adjusting.person_id!) ?? { id: adjusting.person_id!, display_name: "Someone" }}
+          date={date} tz={tz} shift={adjusting.shift} day={adjusting.day} breaks={adjusting.breaks} onSaved={load}
+          onFullDay={() => setEditing(adjusting)} />
+      )}
       {editing && (
         <DayEditor open onOpenChange={(v) => !v && setEditing(null)} mode="lead"
           person={people.get(editing.person_id!) ?? { id: editing.person_id!, display_name: "Someone" }}
           date={date} tz={tz} shift={editing.shift} day={editing.day} breaks={editing.breaks} onSaved={load} />
       )}
-      <p className="mt-2 text-[11.5px] text-text-3">
-        Late after {settings.late_grace_min}m · early leave over {settings.early_leave_grace_min}m · break over by {settings.break_grace_min}m · missed clock-out {fmtMins(settings.missed_out_after_min)} after the shift. Click a row to fix or check a day. Change the rules in Settings → Attendance.
+      <p className="mt-3 text-[11.5px] text-text-3">
+        Late after {settings.late_grace_min}m · early leave over {settings.early_leave_grace_min}m · break over by {settings.break_grace_min}m · missed clock-out {fmtMins(settings.missed_out_after_min)} after the shift. Meetings count as work. Change the rules in Settings → Attendance.
       </p>
     </>
+  );
+}
+
+function cellText(cell: string | null | undefined) {
+  return cell === "off" ? "Day off" : cell === "leave" ? "Leave" : cell === "sick" ? "Sick leave" : cell === "pending_leave" ? "Leave (pending)" : "No shift";
+}
+
+type CardData = {
+  r: Row; p?: Person; state: AttState; tile: Tile; flags: { kind: string; text: string }[];
+  worked: number; breakUsed: number; meetingUsed: number;
+};
+function PersonCard({ e, tz, nowMs, position, pending, onAdjust }: {
+  e: CardData; tz: string; nowMs: number; position?: string; pending: AttCorrection | null; onAdjust: () => void;
+}) {
+  const { r, p, state, tile, flags, worked, breakUsed, meetingUsed } = e;
+  const status = tile === "leave" ? { text: cellText(r.cell), tone: "bg-accent/12 text-accent" }
+    : tile === "dayoff" && r.cell === "off" && !r.day?.clock_in ? { text: "Day off", tone: STATE_TONE.off }
+    : { text: STATE_LABEL[state], tone: STATE_TONE[state] };
+  const day = r.day;
+  const session = day?.clock_in ? ((day.clock_out ? Date.parse(day.clock_out) : nowMs) - Date.parse(day.clock_in)) / 60_000 : 0;
+  const allowance = r.shift?.break_minutes ?? 0;
+  const segs = r.breaks;
+  const initials = p!.display_name.split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
+  return (
+    <article className="flex flex-col rounded-2xl border border-line bg-surface p-4">
+      <div className="flex items-start gap-3">
+        <span className="grid size-9 shrink-0 place-items-center rounded-full text-[12px] font-semibold text-black/75" style={{ background: p!.color }}>{initials}</span>
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-[14px] font-semibold">{p!.display_name}</div>
+          <div className="truncate text-[12px] text-text-3">{position ?? "No position"}</div>
+        </div>
+        <span className={cn("shrink-0 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] font-medium", status.tone)}>{status.text}</span>
+      </div>
+
+      <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-text-2">
+        <CalendarDays size={12} className="text-text-3" />
+        {r.shift ? <>{fmtClock(r.shift.start, tz)} – {fmtClock(r.shift.end, tz)} <Where shift={r.shift} /></> : <span className="text-text-3">{cellText(r.cell)}</span>}
+      </div>
+
+      <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2">
+        <Mini label="Session" value={day?.clock_in ? fmtMins(session) : "0m"} />
+        <Mini label="Worked" value={day?.clock_in ? fmtMins(worked) : "–"} />
+        <Mini label="Break" value={fmtMins(breakUsed)} sub={allowance ? `of ${fmtMins(allowance)}` : undefined} />
+        <Mini label="Meetings" value={fmtMins(meetingUsed)} />
+      </div>
+
+      <div className="mt-3 flex flex-wrap gap-1">
+        {!day?.clock_in ? <span className="text-[11.5px] text-text-3">No attendance for this date</span> : <>
+          <Chip tone="ok">In {fmtClock(day.clock_in, tz)}</Chip>
+          {segs.map((b) => (
+            <Chip key={b.id} tone={isMeeting(b) ? "sky" : "accent"}>
+              {isMeeting(b) ? "Meeting" : "Break"} {fmtClock(b.started_at, tz)}–{b.ended_at ? fmtClock(b.ended_at, tz) : "now"}
+            </Chip>
+          ))}
+          {day.clock_out && <Chip>Out {fmtClock(day.clock_out, tz)}</Chip>}
+        </>}
+      </div>
+      {flags.filter((f) => f.kind !== "absent").length > 0 && <div className="mt-2"><Flags flags={flags.filter((f) => f.kind !== "absent")} /></div>}
+
+      <div className="mt-auto flex items-center gap-2 border-t border-line pt-3 text-[12px]">
+        <span className={cn("min-w-0 flex-1 truncate", pending ? "text-accent" : "text-text-3")}>
+          {pending ? <span className="flex items-center gap-1"><Inbox size={12} /> Correction request waiting</span> : "No correction requests"}
+        </span>
+        <Button size="sm" variant="ghost" onClick={onAdjust}><SlidersHorizontal size={13} /> Adjust times</Button>
+      </div>
+    </article>
+  );
+}
+function Mini({ label, value, sub }: { label: string; value: string; sub?: string }) {
+  return (
+    <div>
+      <div className="text-[11px] text-text-3">{label}</div>
+      <div className="text-[15px] font-semibold tabular-nums">{value}{sub && <span className="ml-1 text-[11px] font-normal text-text-3">{sub}</span>}</div>
+    </div>
+  );
+}
+function Chip({ children, tone }: { children: React.ReactNode; tone?: "ok" | "accent" | "sky" }) {
+  return (
+    <span className={cn("whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] tabular-nums",
+      tone === "ok" ? "bg-ok/12 text-ok" : tone === "accent" ? "bg-accent/12 text-accent" : tone === "sky" ? "bg-sky-500/12 text-sky-500" : "bg-surface-2 text-text-2")}>
+      {children}
+    </span>
   );
 }
 

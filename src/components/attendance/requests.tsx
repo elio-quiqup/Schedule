@@ -10,7 +10,7 @@ import { DayEditor } from "./day-editor";
 import { supabase } from "@/lib/supabase/client";
 import { useWorkspaceData } from "@/lib/use-workspace-data";
 import { cn } from "@/lib/cn";
-import { fmtClock, fmtMins, type AttBreak, type AttCorrection, type AttDay, type AttShift } from "@/lib/attendance";
+import { fmtClock, fmtMins, isMeeting, segList, type WantSeg, type AttBreak, type AttCorrection, type AttDay, type AttShift } from "@/lib/attendance";
 
 type Item = AttCorrection & { shift: AttShift | null; day: AttDay | null; breaks: AttBreak[] };
 
@@ -71,7 +71,7 @@ export function Requests() {
   }
 
   const t = (s: string | null | undefined) => fmtClock(s, tz);
-  const brk = (bs: { start: string; end: string | null }[]) => bs.length ? bs.map((b) => `${t(b.start)}–${t(b.end)}`).join(", ") : "None";
+  const brk = (bs: WantSeg[]) => segList(bs, t);
 
   return (
     <div className="mt-5">
@@ -85,14 +85,14 @@ export function Requests() {
           </Empty>
         ) : items.map((it) => {
           const p = people.get(it.person_id);
-          const nowBreaks = it.breaks.map((b) => ({ start: b.started_at, end: b.ended_at }));
+          const nowBreaks: WantSeg[] = it.breaks.map((b) => ({ start: b.started_at, end: b.ended_at, kind: b.kind }));
           const changed = {
             in: it.day?.clock_in !== it.want_clock_in && t(it.day?.clock_in) !== t(it.want_clock_in),
             out: it.day?.clock_out !== it.want_clock_out && t(it.day?.clock_out) !== t(it.want_clock_out),
             brk: brk(nowBreaks) !== brk(it.want_breaks),
           };
-          const mins = (inn: string | null, out: string | null, bs: { start: string; end: string | null }[]) =>
-            inn && out ? fmtMins((Date.parse(out) - Date.parse(inn)) / 60_000 - bs.reduce((n, b) => n + (b.end ? (Date.parse(b.end) - Date.parse(b.start)) / 60_000 : 0), 0)) : "–";
+          const mins = (inn: string | null, out: string | null, bs: WantSeg[]) =>
+            inn && out ? fmtMins((Date.parse(out) - Date.parse(inn)) / 60_000 - bs.reduce((n, b) => n + (b.end && !isMeeting(b) ? (Date.parse(b.end) - Date.parse(b.start)) / 60_000 : 0), 0)) : "–";
           const own = it.person_id === me.id;
           return (
             <section key={it.id} className="rounded-2xl border border-line bg-surface p-4">
@@ -108,7 +108,7 @@ export function Requests() {
                 <span className="text-text-3" /><span className="text-[11px] font-medium text-text-3">Now</span><span /><span className="text-[11px] font-medium text-text-3">Asked for</span>
                 <Line label="In" a={t(it.day?.clock_in)} b={t(it.want_clock_in)} changed={changed.in} />
                 <Line label="Out" a={t(it.day?.clock_out)} b={t(it.want_clock_out)} changed={changed.out} />
-                <Line label="Breaks" a={brk(nowBreaks)} b={brk(it.want_breaks)} changed={changed.brk} />
+                <Line label="Breaks / meetings" a={brk(nowBreaks)} b={brk(it.want_breaks)} changed={changed.brk} />
                 <Line label="Worked" a={mins(it.day?.clock_in ?? null, it.day?.clock_out ?? null, nowBreaks)} b={mins(it.want_clock_in, it.want_clock_out, it.want_breaks)} changed={false} />
               </div>
               {it.reason && <p className="mt-2 text-[13px] text-text-2">“{it.reason}”</p>}

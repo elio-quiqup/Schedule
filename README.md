@@ -63,6 +63,13 @@ There are two orgs: **Quiqup (Test)**, seeded with the CS Beirut team for trying
 - **Rules**: the same rules as the Team view (`evaluate`), in `src/lib/attendance-report.ts`. Later days aren't counted. Hours count once a shift is over. A day with no clock-out counts no hours until it's fixed. People whose attendance is optional aren't measured for punctuality.
 - Data comes from `att_report(workspace, from, to)`: one row per person per day that had a shift or a clock-in.
 
+## Attendance: meetings, "Your time" and team cards
+
+- **Meetings**: a pause in the day is a break or a meeting (`attendance_breaks.kind`). Meeting time counts as work: it is never taken off worked hours and never makes a break "long". Only one pause can be open at a time. `att_clock` takes `meeting_start` / `meeting_end`.
+- **Your time** (Home and My attendance): live clock, the session timer (time since clock-in, breaks and meetings included), worked / break / meeting totals, Clock in, Start/End break, Start/End meeting and Clock out each with their times, and today's activity.
+- **Adjust times**: a pop-up in three steps: pick the category (clock-in, clock-out, break, meeting), pick the event (or add a missing one), then set the right time and a reason. Leads save it straight away; agents send it to their lead. "Whole day & history" opens the full day editor.
+- **Team board**: cards grouped by team (or a list), with status tiles (working, on a break, in a meeting, not clocked in, no-show, clocked out, leave, off), search, cards per row, and "Adjust times" on every card. `att_board` now returns the schedule cell, so day off and leave show.
+
 Coming next: leave requests.
 
 ## Run locally
