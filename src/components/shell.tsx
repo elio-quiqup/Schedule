@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import * as Dropdown from "@radix-ui/react-dropdown-menu";
 import {
-  CalendarDays, Home, KeyRound, Users, Settings, Clock, Plane, Sparkles, ChevronsUpDown, Check, PanelLeft,
+  CalendarDays, Home, KeyRound, Users, Settings, Clock, Plane, Sparkles, ChevronsUpDown, Check, PanelLeft, BarChart3,
 } from "lucide-react";
 import { AppContext } from "./app-context";
 import { Logo, LogoMark } from "./logo";
@@ -16,12 +16,13 @@ const NAV = [
   { href: "/home", label: "Home", icon: Home },
   { href: "/schedule", label: "Schedule", icon: CalendarDays },
   { href: "/preferences", label: "Preferences", icon: Sparkles },
+  { href: "/attendance", label: "Attendance", icon: Clock },
   { href: "/keys", label: "Keys", icon: KeyRound },
   { href: "/people", label: "People", icon: Users },
 ];
 const SOON = [
   { label: "Leave", icon: Plane, phase: "Next" },
-  { label: "Attendance", icon: Clock, phase: "Phase 3" },
+  { label: "Reports", icon: BarChart3, phase: "Phase 3" },
 ];
 
 export function Shell({ me, workspaces, children }: { me: Me; workspaces: Workspace[]; children: React.ReactNode }) {

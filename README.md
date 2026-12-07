@@ -37,7 +37,15 @@ There are two orgs: **Quiqup (Test)**, seeded with the CS Beirut team for trying
 - **Shift counts** need the new `schedule.counts` permission (planners have it, agents don't).
 - Themed scrollbars that hide when you're not scrolling, and clicking outside the schedule clears the selection.
 
-Coming next: leave requests, then attendance and reports (Phase 3).
+## Attendance (slice 1)
+
+- **Clock card on Home**: Clock in, Start/End break and Clock out. All times are server time (`att_clock()`); nobody types a time. Each clock-in is matched to the person's shift on the **published** schedule, which also gives onsite/remote, so agents never choose. An overnight shift stays on the date it started.
+- **Rules**: no clock-in more than 2h before the shift; one clock-in per day (a second one needs a correction); clocking out ends an open break. Clocking in without a shift is allowed and flagged, unless switched off.
+- **Flags**: late, left early, long break, missed clock-out, no-show and not on schedule. Tolerances are set per workspace in Settings → Attendance rules.
+- **Attendance page**: leads (`attendance.manage`) see the team for any day, with live updates, team and status filters. Everyone sees their own week against the schedule.
+- Tables: `attendance_days`, `attendance_breaks`, `attendance_events` (audit log), `attendance_settings`, `attendance_corrections` (used in slice 2). No direct writes; everything goes through the RPCs.
+
+Coming next: correction requests (agent asks, lead approves) and lead edits, then attendance reports and export, then leave requests.
 
 ## Run locally
 

@@ -9,6 +9,7 @@ import { cn } from "@/lib/cn";
 import {
   OrganizationSection, TeamsSection, RolesSection, ShiftsSection, TagsSection, KeysSection, LeaveSection, StaffingSection, PreferencesSection,
 } from "./sections";
+import { AttendanceSection } from "./attendance-section";
 
 const TABS = [
   { group: "Structure", items: [
@@ -24,6 +25,7 @@ const TABS = [
     { id: "leave", label: "Leave types", perm: "settings.manage" },
   ] },
   { group: "Preferences", items: [{ id: "preferences", label: "Preferences and scoring", perm: "settings.manage" }] },
+  { group: "Attendance", items: [{ id: "attendance", label: "Attendance rules", perm: "settings.manage" }] },
 ];
 
 export function SettingsPage() {
@@ -84,6 +86,7 @@ export function SettingsPage() {
             {tab === "staffing" && <StaffingSection data={data} reload={reload} />}
             {tab === "leave" && <LeaveSection data={data} reload={reload} />}
             {tab === "preferences" && <PreferencesSection />}
+            {tab === "attendance" && <AttendanceSection />}
           </>
         )}
       </div>

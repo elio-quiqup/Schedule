@@ -149,6 +149,7 @@ function SearchPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (v
     { id: "p-home", group: "Pages", label: "Home", icon: Home, href: "/home" },
     { id: "p-schedule", group: "Pages", label: "Schedule", icon: CalendarDays, href: "/schedule" },
     { id: "p-prefs", group: "Pages", label: "Preferences", icon: Sparkles, href: "/preferences" },
+    { id: "p-att", group: "Pages", label: "Attendance", icon: Clock3, href: "/attendance" },
     { id: "p-keys", group: "Pages", label: "Keys", icon: KeyRound, href: "/keys" },
     ...(can(me, "people.manage") ? [{ id: "p-people", group: "Pages" as const, label: "People", icon: Users, href: "/people" }] : []),
     ...(["org.manage", "settings.manage"].some((p) => can(me, p)) ? [{ id: "p-settings", group: "Pages" as const, label: "Settings", icon: Settings, href: "/settings" }] : []),

@@ -1,0 +1,61 @@
+"use client";
+// Settings → Attendance: the tolerances that decide late, early, long break and missed clock-out.
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
+import { useApp } from "../app-context";
+import { Button, Card, Field, Input, Switch } from "../ui";
+import { supabase } from "@/lib/supabase/client";
+import { DEFAULT_ATT_SETTINGS, fmtMins, type AttSettings } from "@/lib/attendance";
+
+export function AttendanceSection() {
+  const { workspace } = useApp();
+  const [s, setS] = useState<AttSettings | null>(null);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    supabase().from("attendance_settings").select("*").eq("workspace_id", workspace.id).maybeSingle()
+      .then(({ data }: { data: AttSettings | null }) => setS(data ?? DEFAULT_ATT_SETTINGS(workspace.id)));
+  }, [workspace.id]);
+  if (!s) return null;
+
+  const set = (p: Partial<AttSettings>) => setS({ ...s, ...p });
+  const num = (k: keyof AttSettings, label: string, hint: string) => (
+    <Field label={label} hint={hint}>
+      <Input type="number" min={0} value={s[k] as number} onChange={(e) => set({ [k]: Math.max(0, Number(e.target.value) || 0) } as Partial<AttSettings>)} />
+    </Field>
+  );
+  async function save() {
+    setSaving(true);
+    const { error } = await supabase().from("attendance_settings").upsert(s);
+    setSaving(false);
+    if (error) toast.error("Couldn't save", { description: error.message });
+    else toast.success("Attendance rules saved");
+  }
+
+  return (
+    <div className="grid gap-5">
+      <Card title="Clocking in" description="Agents clock in and out on Home. Each clock-in is matched to their shift on the published schedule, which also says whether they're onsite or remote.">
+        <div className="grid gap-5">
+          <div className="grid grid-cols-2 gap-4">
+            {num("clock_in_early_min", "Earliest clock-in", `Minutes before the shift starts. Now: ${fmtMins(s.clock_in_early_min)} before`)}
+            {num("late_grace_min", "Late after", `Minutes after the start that still count as on time. Now: ${s.late_grace_min}m`)}
+          </div>
+          <label className="flex items-center justify-between gap-4 rounded-xl bg-surface-2 px-4 py-3">
+            <span>
+              <span className="block text-[13px] font-medium">Allow clocking in without a shift</span>
+              <span className="block text-[12px] text-text-3">If on, the day is flagged &ldquo;Not on schedule&rdquo; for a lead to review. If off, the Clock in button is disabled.</span>
+            </span>
+            <Switch checked={s.allow_unscheduled} onChange={(v) => set({ allow_unscheduled: v })} label="Allow clocking in without a shift" />
+          </label>
+        </div>
+      </Card>
+      <Card title="Breaks and leaving" description="Break allowance comes from each shift (Settings → Shifts).">
+        <div className="grid grid-cols-3 gap-4">
+          {num("break_grace_min", "Long break after", "Minutes over the shift's break allowance")}
+          {num("early_leave_grace_min", "Left early after", "Minutes before the shift ends")}
+          {num("missed_out_after_min", "Missed clock-out after", `Minutes after the shift ends. Now: ${fmtMins(s.missed_out_after_min)}`)}
+        </div>
+      </Card>
+      <div><Button variant="primary" loading={saving} onClick={save}>Save attendance rules</Button></div>
+    </div>
+  );
+}
