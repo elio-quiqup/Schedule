@@ -10,10 +10,13 @@ export type AttSettings = {
   break_grace_min: number;
   allow_unscheduled: boolean;
   correction_window_days: number;
+  /** Minutes after checking out during which it can be undone. */
+  undo_checkout_min: number;
 };
 export const DEFAULT_ATT_SETTINGS = (workspace_id: string): AttSettings => ({
   workspace_id, late_grace_min: 5, early_leave_grace_min: 5, clock_in_early_min: 120,
   missed_out_after_min: 240, break_grace_min: 5, allow_unscheduled: true, correction_window_days: 7,
+  undo_checkout_min: 10,
 });
 
 /** The scheduled shift snapshot (from the published schedule). */

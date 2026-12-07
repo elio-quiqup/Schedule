@@ -9,7 +9,8 @@ import { toast } from "sonner";
 import {
   ChevronLeft, ChevronRight, Copy, Redo2, Undo2, Search, KeyRound, Home, Building2, Tag as TagIcon, CalendarOff,
   Plane, Thermometer, Hourglass, Eraser, ClipboardPaste, Pencil, StickyNote, AlertTriangle, Check, Clock3, MousePointer2,
-  ChevronDown, Send, Users, CalendarDays, LayoutList, Grid2x2Plus, SlidersHorizontal, CalendarCheck2, Scale,
+  ChevronDown, Send, Users, CalendarDays, LayoutList, Grid2x2Plus, SlidersHorizontal, CalendarCheck2,
+  MoreHorizontal, Eye, EyeOff, ArrowLeftRight, X, Repeat,
 } from "lucide-react";
 import { useApp } from "@/components/app-context";
 import { Button, Modal, Skeleton } from "@/components/ui";
@@ -26,14 +27,26 @@ import { applyWeekOverrides, NO_OVERRIDES, type WeekOverrides, type WeekCoverage
 import { DatePicker } from "@/components/pickers";
 import { DEFAULT_SETTINGS, smartAssign, type OutcomeRow, type PrefSettings, type Preference, type SmartResult } from "@/lib/preferences";
 import { ScheduleTabs } from "./tabs";
+import { RequestDialog, cellLabel } from "./swaps-view";
+import { PreferencesPanel } from "@/components/preferences-page";
+import { RecurringDialog } from "./recurring-dialog";
 import {
   blankAssignment, cellKey, heldBy, keyFlags, overtimeMinutes, splitKey, staffingFor, toRow, workedMinutes,
 } from "./logic";
 
 type Change = { key: string; before: Assignment | null; after: Assignment | null };
 type Pos = { r: number; c: number };
-type MenuTarget = { type: "cell" } | { type: "person"; personId: string } | { type: "day"; date: string } | null;
+type MenuTarget = { type: "cell" } | { type: "person"; personId: string } | { type: "day"; date: string } | { type: "swap"; date: string } | null;
 type NoteMap = Map<string, { private?: string; public?: string }>;
+
+// What the board last showed, kept while you move around the app, so coming back to the
+// schedule shows it at once (then refreshes quietly) instead of loading from blank.
+type WeekSnap = {
+  week: Week | null; fixedOff: Set<string>; prefSettings: PrefSettings | null; overrides: WeekOverrides;
+  cells: Map<string, Assignment>; notes: NoteMap; points: Map<string, { now: number; after: number | null }>;
+};
+const weekSnaps = new Map<string, WeekSnap>();
+const lastView: { weekStart?: string; team?: string } = {};
 
 export function ScheduleBoard() {
   const { me, workspace } = useApp();
@@ -45,8 +58,9 @@ export function ScheduleBoard() {
   const { data } = useWorkspaceData(workspace.id);
   const router = useRouter();
 
-  const [weekStart, setWeekStart] = useState(() => iso(weekStartOf(new Date())));
-  const [team, setTeam] = useState<string>("all");
+  const [weekStart, setWeekStart] = useState(() => lastView.weekStart ?? iso(weekStartOf(new Date())));
+  const [team, setTeam] = useState<string>(() => lastView.team ?? "all");
+  useEffect(() => { lastView.weekStart = weekStart; lastView.team = team; }, [weekStart, team]);
   const [query, setQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   // Top-bar search links here with ?q=<name> to filter the board to that person.
@@ -69,6 +83,12 @@ export function ScheduleBoard() {
   const [menu, setMenu] = useState<MenuTarget>(null);
   const [flash, setFlash] = useState<Set<string>>(new Set());
   const [copyOpen, setCopyOpen] = useState(false);
+  const [clearOpen, setClearOpen] = useState(false);
+  // Recurring shifts dialog: open (false = closed), optionally straight on a new rule for one person.
+  const [recurring, setRecurring] = useState<{ person: string | null } | null>(null);
+  // An agent's swap request started from their own cell (right-click → Swap with…).
+  const [swapAsk, setSwapAsk] = useState<{ partner: string; date: string } | null>(null);
+  const swapTarget = useRef<string | null>(null); // the date an agent right-clicked, if it can be swapped
   const [publishing, setPublishing] = useState(false);
   const [showCounts, setShowCounts] = useState(false);
   const [smart, setSmart] = useState<{ plan: SmartResult | null; loading: boolean; prefs: number } | null>(null);
@@ -121,27 +141,32 @@ export function ScheduleBoard() {
   const teamIdsInView = useMemo(() => groups.map((g) => g.team.id).filter((x) => x !== "none"), [groups]);
 
   // ── Load the week ──
+  // Which week the state on screen belongs to (state, so it changes in the same render as the data).
+  const [shownKey, setShownKey] = useState<string | null>(null);
+  const wantKey = useRef<string | null>(null); // the week the user is looking at now
   const loadWeek = useCallback(async () => {
     const sb = supabase();
     const from = days[0], to = days[6];
+    const key = `${workspace.id}|${from}|${editable ? "draft" : "published"}`;
     const { data: w } = await sb.from("schedule_weeks").select("*").eq("workspace_id", workspace.id).eq("week_start", from).maybeSingle();
-    setWeek(w as Week | null);
     const [fo, ps] = await Promise.all([
       sb.from("fixed_days_off").select("person_id, date").eq("workspace_id", workspace.id).gte("date", from).lte("date", to),
       sb.from("preference_settings").select("*").eq("workspace_id", workspace.id).maybeSingle(),
     ]);
-    setFixedOff(new Set(((fo.data ?? []) as { person_id: string; date: string }[]).map((r) => cellKey(r.person_id, r.date))));
-    setPrefSettings((ps.data as PrefSettings | null) ?? DEFAULT_SETTINGS(workspace.id));
+    let ov: WeekOverrides = NO_OVERRIDES;
     if (canCounts) {
       const [os, oc] = await Promise.all([
         sb.from("week_staffing").select("*").eq("workspace_id", workspace.id).eq("week_start", from),
         sb.from("week_coverage").select("*").eq("workspace_id", workspace.id).eq("week_start", from),
       ]);
-      setOverrides({ staffing: (os.data ?? []) as WeekStaffing[], coverage: (oc.data ?? []) as WeekCoverage[] });
-    } else setOverrides(NO_OVERRIDES);
+      ov = { staffing: (os.data ?? []) as WeekStaffing[], coverage: (oc.data ?? []) as WeekCoverage[] };
+    }
     const next = new Map<string, Assignment>();
     const nextNotes: NoteMap = new Map();
     if (editable) {
+      // Recurring shifts fill empty cells the first time a week is opened (current week on).
+      const { data: placed } = await sb.rpc("recurring_apply", { p_ws: workspace.id, p_week: from });
+      if (placed && wantKey.current === key) toast(`Placed ${placed} recurring shift${placed === 1 ? "" : "s"} in this week`, { description: "From your recurring shifts. They're in the draft until you publish." });
       const [{ data: rowsA, error }, { data: rowsN }] = await Promise.all([
         sb.from("assignments").select("*").eq("workspace_id", workspace.id).gte("date", from).lte("date", to),
         sb.from("cell_notes").select("*").eq("workspace_id", workspace.id).gte("date", from).lte("date", to),
@@ -160,12 +185,32 @@ export function ScheduleBoard() {
         if (a.public_note) nextNotes.set(cellKey(r.person_id, r.date), { public: a.public_note });
       }
     }
+    if (wantKey.current !== key) return; // the user moved to another week meanwhile
+    setWeek(w as Week | null);
+    setFixedOff(new Set(((fo.data ?? []) as { person_id: string; date: string }[]).map((r) => cellKey(r.person_id, r.date))));
+    setPrefSettings((ps.data as PrefSettings | null) ?? DEFAULT_SETTINGS(workspace.id));
+    setOverrides(ov);
+    setShownKey(key);
     setCells(next);
     setNotes(nextNotes);
     setLoading(false);
   }, [days, workspace.id, editable, canCounts]);
 
-  useEffect(() => { setLoading(true); setSel(new Set()); setActive(null); loadWeek(); }, [loadWeek]);
+  const snapKey = `${workspace.id}|${days[0]}|${editable ? "draft" : "published"}`;
+  wantKey.current = snapKey;
+  useEffect(() => {
+    const snap = weekSnaps.get(snapKey);
+    if (snap) {
+      setWeek(snap.week); setFixedOff(snap.fixedOff); setPrefSettings(snap.prefSettings); setOverrides(snap.overrides);
+      setCells(snap.cells); setNotes(snap.notes); setPoints(snap.points); setLoading(false);
+      setShownKey(snapKey);
+    } else setLoading(true);
+    setSel(new Set()); setActive(null); loadWeek();
+  }, [loadWeek]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Keep the snapshot current with every change (including edits made here).
+  useEffect(() => {
+    if (!loading && shownKey === snapKey) weekSnaps.set(snapKey, { week, fixedOff, prefSettings, overrides, cells, notes, points });
+  }, [snapKey, shownKey, loading, week, fixedOff, prefSettings, overrides, cells, notes, points]);
 
   // Live updates from other planners
   useEffect(() => {
@@ -454,6 +499,13 @@ export function ScheduleBoard() {
   }, [hasSel]);
 
   function onCellContext(r: number, c: number) {
+    if (!editable) {
+      const p = rows[r], d = days[c];
+      const ok = !!p && p.id === me.id && d > today && cells.has(cellKey(p.id, d)) && !!week && week.version > 0;
+      swapTarget.current = ok ? d : null;
+      if (ok) setMenu({ type: "swap", date: d });
+      return;
+    }
     const k = keyAt({ r, c })!;
     if (!sel.has(k)) { setSel(new Set([k])); setAnchor({ r, c }); }
     setActive({ r, c });
@@ -556,6 +608,33 @@ export function ScheduleBoard() {
   const fillEmptyOff = (keys: string[]) =>
     apply(keys.filter((k) => !cells.has(k)).map((k) => { const { personId, date } = splitKey(k); return { key: k, after: blankAssignment(workspace.id, personId, date) }; }));
 
+  // ── Clear week: the draft for the people in view. Keeps leave, sick days and fixed days off. ──
+  const clearable = () => rows.flatMap((p) => days.map((d) => cellKey(p.id, d))).filter((k) => {
+    const a = cells.get(k);
+    if (!a) return false;
+    if (a.kind === "leave" || a.kind === "pending_leave" || a.kind === "sick") return false;
+    if (a.kind === "off" && fixedOff.has(k)) return false;
+    return true;
+  });
+  async function clearWeek() {
+    const keys = clearable();
+    setClearOpen(false);
+    if (!keys.length) { toast("Nothing to clear"); return; }
+    const ok = await apply(keys.map((k) => ({ key: k, after: null })), { quiet: true });
+    if (ok) toast.success(`Cleared ${keys.length} cells`, { action: { label: "Undo", onClick: () => undo() } });
+  }
+
+  // ── Swap two people's cells on one day (a draft edit, undoable) ──
+  function swapCells(aId: string, bId: string, date: string) {
+    const ka = cellKey(aId, date), kb = cellKey(bId, date);
+    const a = cells.get(ka), b = cells.get(kb);
+    const move = (x: Assignment | undefined, personId: string) => (x ? { ...x, id: undefined, person_id: personId, date } : null);
+    apply([{ key: ka, after: move(b, aId) }, { key: kb, after: move(a, bId) }], { quiet: true }).then((ok) => {
+      const an = data?.people.find((p) => p.id === aId)?.display_name, bn = data?.people.find((p) => p.id === bId)?.display_name;
+      if (ok) toast.success(`Swapped ${an} and ${bn} on ${format(parseISO(date), "EEE d MMM")}`, { action: { label: "Undo", onClick: () => undo() } });
+    });
+  }
+
   if (!data || !maps) return <BoardSkeleton />;
 
   const selCount = sel.size;
@@ -596,7 +675,6 @@ export function ScheduleBoard() {
               <>
                 <Button size="sm" variant="ghost" onClick={undo} disabled={!undoStack.length} aria-label="Undo" title="Undo (Ctrl+Z)"><Undo2 size={15} /></Button>
                 <Button size="sm" variant="ghost" onClick={redo} disabled={!redoStack.length} aria-label="Redo" title="Redo (Ctrl+Shift+Z)"><Redo2 size={15} /></Button>
-                <Button size="sm" onClick={() => setCopyOpen(true)}><Copy size={14} /> Copy last week</Button>
                 <Button size="sm" onClick={openSmartAssign}><Grid2x2Plus size={14} /> Smart assign</Button>
               </>
             )}
@@ -610,6 +688,37 @@ export function ScheduleBoard() {
               >
                 {week && week.version > 0 && !week.has_unpublished_changes ? <><Check size={14} /> Published</> : <><Send size={13} /> {week && week.version > 0 ? "Publish update" : "Publish week"}</>}
               </Button>
+            )}
+            {(editable || canCounts) && (
+              <Dropdown.Root>
+                <Dropdown.Trigger asChild>
+                  <Button size="sm" variant="secondary" aria-label="More actions" title="More actions"><MoreHorizontal size={15} /></Button>
+                </Dropdown.Trigger>
+                <Dropdown.Portal>
+                  <Dropdown.Content align="end" sideOffset={6} className="menu-panel anim-pop min-w-[220px]">
+                    {editable && (
+                      <>
+                        <Dropdown.Item className="menu-item" onSelect={() => setCopyOpen(true)}><Copy size={14} /> Copy last week…</Dropdown.Item>
+                        <Dropdown.Item className="menu-item" onSelect={() => setClearOpen(true)}><Eraser size={14} /> Clear week…</Dropdown.Item>
+                        <Dropdown.Item className="menu-item" onSelect={() => setRecurring({ person: null })}><Repeat size={14} /> Recurring shifts…</Dropdown.Item>
+                        <div className="menu-sep" />
+                        <Dropdown.Item className="menu-item" onSelect={() => setStaffingOpen(true)}>
+                          <SlidersHorizontal size={14} /> Staffing for this week…
+                          {customStaffing && <span className="ml-auto rounded bg-accent/15 px-1 text-[10px] font-semibold text-accent">Custom</span>}
+                        </Dropdown.Item>
+                      </>
+                    )}
+                    {canCounts && (
+                      <Dropdown.Item className="menu-item" onSelect={() => {
+                        setShowCounts((v) => !v);
+                        if (!showCounts) setTimeout(() => document.getElementById("shift-counts")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
+                      }}>
+                        <LayoutList size={14} /> {showCounts ? "Hide shift counts" : "Show shift counts"}
+                      </Dropdown.Item>
+                    )}
+                  </Dropdown.Content>
+                </Dropdown.Portal>
+              </Dropdown.Root>
             )}
           </div>
         </div>
@@ -642,34 +751,6 @@ export function ScheduleBoard() {
             </button>
             <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find a teammate…" className="h-full min-w-0 flex-1 bg-transparent pr-3 text-[13px] outline-none placeholder:text-text-3" onBlur={() => !query && setSearchOpen(false)} autoFocus={searchOpen} />
           </div>
-          {editable && selCount > 0 && (
-            <span data-keep-selection className="anim-rise flex items-center gap-1.5 rounded-full bg-accent/12 px-2.5 py-1 text-[12px] font-medium text-accent">
-              <MousePointer2 size={12} /> {selCount} selected · right-click for actions
-            </span>
-          )}
-          {canCounts && <Button
-            size="sm"
-            variant="secondary"
-            aria-pressed={showCounts}
-            onClick={() => {
-              setShowCounts((v) => !v);
-              if (!showCounts) setTimeout(() => document.getElementById("shift-counts")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
-            }}
-            className={cn(showCounts && "border-accent/50 text-accent")}
-          >
-            <LayoutList size={14} /> Shift counts
-          </Button>}
-          {editable && (
-            <Button size="sm" variant="secondary" aria-pressed={showPoints} onClick={togglePoints} title="Owed points in the name column. Only planners see them." className={cn(showPoints && "border-accent/50 text-accent")}>
-              <Scale size={14} /> Owed points
-            </Button>
-          )}
-          {editable && (
-            <Button size="sm" variant="secondary" onClick={() => setStaffingOpen(true)} className={cn(customStaffing && "border-accent/50 text-accent")}>
-              <SlidersHorizontal size={14} /> Staffing
-              {customStaffing && <span className="ml-0.5 rounded bg-accent/15 px-1 text-[10px] font-semibold">This week</span>}
-            </Button>
-          )}
           <div className="ml-auto flex items-center gap-1.5">
             <Button size="sm" variant="secondary" aria-label="Previous week" onClick={() => setWeekStart(iso(addDays(parseISO(weekStart), -7)))}><ChevronLeft size={15} /></Button>
             <Button size="sm" variant="secondary" onClick={() => setWeekStart(iso(weekStartOf(new Date())))}>Today</Button>
@@ -682,6 +763,14 @@ export function ScheduleBoard() {
           </div>
         </div>
 
+        {!editable && me.workspace_id === workspace.id && prefSettings && (
+          <PreferencesPanel
+            week={weekStart > iso(weekStartOf(new Date())) ? weekStart : iso(addDays(weekStartOf(new Date()), 7))}
+            data={data}
+            settings={prefSettings}
+          />
+        )}
+
         {!editable && (!week || week.version === 0) && !loading && (
           <div className="anim-rise mt-4 rounded-2xl border border-line bg-surface px-5 py-4 text-[13px] text-text-2">
             This week isn&apos;t published yet. You&apos;ll see your shifts here once your team lead publishes it.
@@ -690,18 +779,36 @@ export function ScheduleBoard() {
 
         {/* Grid */}
         <CM.Root onOpenChange={(o) => !o && setMenu(null)}>
-          <CM.Trigger asChild disabled={!editable}>
+          <CM.Trigger asChild disabled={!editable && !(week && week.version > 0)}>
             <div
               ref={gridRef}
               tabIndex={0}
               onKeyDown={onKeyDown}
+              onContextMenu={(e) => {
+                // Agents: only their own swappable days open a menu; everywhere else, nothing.
+                if (!editable && !swapTarget.current) e.preventDefault();
+                swapTarget.current = null;
+              }}
               role="grid"
               aria-label="Week schedule"
               className="mt-4 select-none overflow-hidden rounded-2xl border border-line bg-surface outline-none"
             >
               {/* Day headers */}
               <div className="sticky top-0 z-20 grid grid-cols-[220px_repeat(7,minmax(120px,1fr))_96px] border-b border-line bg-surface">
-                <div className="flex items-end px-4 py-3 text-[12px] text-text-3">{rows.length} people</div>
+                <div className="flex items-end gap-1 px-4 py-3 text-[12px] text-text-3">
+                  {rows.length} people
+                  {editable && (
+                    <button
+                      onClick={togglePoints}
+                      aria-pressed={showPoints}
+                      aria-label={showPoints ? "Hide owed points" : "Show owed points"}
+                      title={showPoints ? "Hide owed points" : "Show owed points (only planners see them)"}
+                      className={cn("press ml-auto grid size-6 place-items-center rounded-md hover:bg-surface-2 hover:text-text", showPoints && "text-accent")}
+                    >
+                      {showPoints ? <Eye size={14} /> : <EyeOff size={14} />}
+                    </button>
+                  )}
+                </div>
                 {days.map((d) => {
                   const st = staffingFor(d, cells, rows, effData ?? data, teamIdsInView);
                   const flags = keyFlags(d, cells, rows, maps.templates, data.keys);
@@ -709,7 +816,7 @@ export function ScheduleBoard() {
                   return (
                     <div
                       key={d}
-                      onContextMenu={() => setMenu({ type: "day", date: d })}
+                      onContextMenu={() => editable && setMenu({ type: "day", date: d })}
                       className={cn("border-l border-line px-3 pb-2 pt-3", isToday && "bg-accent/[0.06]")}
                     >
                       <div className="flex items-center gap-1.5 text-[12px]">
@@ -796,7 +903,7 @@ export function ScheduleBoard() {
                       return (
                         <div key={p.id} className="grid grid-cols-[220px_repeat(7,minmax(120px,1fr))_96px] border-b border-line last:border-b-0 hover:bg-surface-2/30">
                           <div
-                            onContextMenu={() => setMenu({ type: "person", personId: p.id })}
+                            onContextMenu={() => editable && setMenu({ type: "person", personId: p.id })}
                             className="flex items-center gap-2.5 px-4"
                           >
                             <span className="grid size-7 shrink-0 place-items-center rounded-full text-[11px] font-semibold text-black/75" style={{ background: p.color }}>
@@ -899,6 +1006,52 @@ export function ScheduleBoard() {
                   onNote={() => openEditorFor(active)}
                 />
               )}
+              {menu?.type === "cell" && selCount === 1 && active && rows[active.r] && days[active.c] && (() => {
+                const p = rows[active.r], d = days[active.c];
+                const mates = rows.filter((x) => x.id !== p.id && x.team_id === p.team_id);
+                if (!mates.length) return null;
+                return (
+                  <>
+                    <div className="menu-sep" />
+                    <CM.Sub>
+                      <CM.SubTrigger className="menu-item"><ArrowLeftRight size={14} /> Swap with<ChevronRight size={14} className="ml-auto text-text-3" /></CM.SubTrigger>
+                      <CM.Portal>
+                        <CM.SubContent className="menu-panel anim-pop max-h-[60vh] overflow-y-auto" sideOffset={4} collisionPadding={8}>
+                          <div className="menu-label">{p.display_name} · {format(parseISO(d), "EEE d MMM")}</div>
+                          {mates.map((m) => (
+                            <CM.Item key={m.id} className="menu-item" onSelect={() => swapCells(p.id, m.id, d)}>
+                              <span className="size-2 rounded-full" style={{ background: m.color }} />{m.display_name}
+                              <span className="ml-auto pl-3 text-[11px] text-text-3">{cellLabel(cells.get(cellKey(m.id, d)), data)}</span>
+                            </CM.Item>
+                          ))}
+                        </CM.SubContent>
+                      </CM.Portal>
+                    </CM.Sub>
+                  </>
+                );
+              })()}
+              {menu?.type === "swap" && (() => {
+                const mates = data.people.filter((x) => x.active && x.id !== me.id && x.team_id === me.team_id && x.workspace_id === workspace.id);
+                return (
+                  <>
+                    <div className="menu-label">Your {format(parseISO(menu.date), "EEE d MMM")}: {cellLabel(cells.get(cellKey(me.id, menu.date)), data)}</div>
+                    <CM.Sub>
+                      <CM.SubTrigger className="menu-item"><ArrowLeftRight size={14} /> Swap with<ChevronRight size={14} className="ml-auto text-text-3" /></CM.SubTrigger>
+                      <CM.Portal>
+                        <CM.SubContent className="menu-panel anim-pop max-h-[60vh] overflow-y-auto" sideOffset={4} collisionPadding={8}>
+                          {mates.length === 0 && <div className="menu-label">No teammates</div>}
+                          {mates.map((m) => (
+                            <CM.Item key={m.id} className="menu-item" onSelect={() => setSwapAsk({ partner: m.id, date: menu.date })}>
+                              <span className="size-2 rounded-full" style={{ background: m.color }} />{m.display_name}
+                              <span className="ml-auto pl-3 text-[11px] text-text-3">{cellLabel(cells.get(cellKey(m.id, menu.date)), data)}</span>
+                            </CM.Item>
+                          ))}
+                        </CM.SubContent>
+                      </CM.Portal>
+                    </CM.Sub>
+                  </>
+                );
+              })()}
               {menu?.type === "person" && (() => {
                 const p = data.people.find((x) => x.id === menu.personId)!;
                 const keys = rowKeys(p.id);
@@ -922,6 +1075,7 @@ export function ScheduleBoard() {
                       </CM.Portal>
                     </CM.Sub>
                     <CM.Item className="menu-item" onSelect={() => fillEmptyOff(keys)}><CalendarOff size={14} /> Mark empty days off</CM.Item>
+                    <CM.Item className="menu-item" onSelect={() => setRecurring({ person: p.id })}><Repeat size={14} /> Make a recurring shift…</CM.Item>
                     {can(me, "people.manage") && <CM.Item className="menu-item" onSelect={() => router.push(`/people?edit=${p.id}`)}><Pencil size={14} /> Edit person</CM.Item>}
                     <div className="menu-sep" />
                     <CM.Item className="menu-item text-bad" onSelect={() => apply(keys.map((k) => ({ key: k, after: null })))}><Eraser size={14} /> Clear week</CM.Item>
@@ -1065,8 +1219,113 @@ export function ScheduleBoard() {
             </>
           }
         />
+        <Modal
+          open={clearOpen}
+          onOpenChange={setClearOpen}
+          title="Clear this week?"
+          description={`Removes ${clearable().length} draft cells for the ${rows.length} people in view, ${format(parseISO(days[0]), "d MMM")} – ${format(parseISO(days[6]), "d MMM")}. Leave, sick days and fixed days off stay. Nothing changes for agents until you publish, and you can undo it.`}
+          footer={
+            <>
+              <Button variant="ghost" onClick={() => setClearOpen(false)}>Cancel</Button>
+              <Button variant="danger" onClick={clearWeek}><Eraser size={14} /> Clear week</Button>
+            </>
+          }
+        />
+
+        {recurring && (
+          <RecurringDialog
+            open
+            onOpenChange={(o) => !o && setRecurring(null)}
+            workspaceId={workspace.id}
+            data={data}
+            people={rows}
+            defaultStart={days[0] > today ? days[0] : today}
+            startWith={recurring.person}
+            onChanged={loadWeek}
+          />
+        )}
+
+        {swapAsk && (
+          <RequestDialog open onOpenChange={(o) => !o && setSwapAsk(null)} data={data} onDone={() => setSwapAsk(null)}
+            initialPartner={swapAsk.partner} initialDate={swapAsk.date} />
+        )}
+
+        {editable && selCount > 1 && (
+          <SelectionDock
+            count={selCount}
+            templates={activeTemplates}
+            data={data}
+            canPaste={!!clipboard.current && !!active}
+            onTemplate={setTemplate}
+            onKind={setKind}
+            onLocation={setLocation}
+            onCopy={copySel}
+            onPaste={pasteSel}
+            onClear={clearSel}
+            onClose={() => { setSel(new Set()); setActive(null); }}
+          />
+        )}
       </div>
     </Tooltip.Provider>
+  );
+}
+
+/** Quick actions for a multi-cell selection, docked at the bottom of the screen. */
+function SelectionDock({ count, templates, data, canPaste, onTemplate, onKind, onLocation, onCopy, onPaste, onClear, onClose }: {
+  count: number;
+  templates: NonNullable<ReturnType<typeof useWorkspaceData>["data"]>["templates"];
+  data: NonNullable<ReturnType<typeof useWorkspaceData>["data"]>;
+  canPaste: boolean;
+  onTemplate: (id: string) => void; onKind: (k: Kind, lt?: string) => void; onLocation: (l: "onsite" | "remote") => void;
+  onCopy: () => void; onPaste: () => void; onClear: () => void; onClose: () => void;
+}) {
+  const cats = data.categories.filter((c) => !c.archived);
+  const loose = templates.filter((t) => !t.category_id || !cats.some((c) => c.id === t.category_id));
+  const btn = "press flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] font-medium text-text-2 hover:bg-surface-3 hover:text-text disabled:pointer-events-none disabled:opacity-40";
+  const item = (t: (typeof templates)[number]) => (
+    <Dropdown.Item key={t.id} className="menu-item" onSelect={() => onTemplate(t.id)}>
+      <span className="size-2 rounded-full" style={{ background: t.color }} />{t.code ? `${t.code} · ` : ""}{t.name}
+    </Dropdown.Item>
+  );
+  return (
+    <div data-keep-selection className="anim-rise fixed inset-x-0 bottom-5 z-40 flex justify-center px-4 pointer-events-none">
+      <div role="toolbar" aria-label="Selection actions" className="pointer-events-auto flex flex-wrap items-center gap-0.5 rounded-2xl border border-line-strong bg-surface p-1.5 shadow-[0_12px_40px_rgb(0_0_0/0.35)]">
+        <span className="px-2.5 text-[12.5px] font-semibold tabular-nums">{count} selected</span>
+        <span className="mx-1 h-5 w-px bg-line" />
+        <Dropdown.Root>
+          <Dropdown.Trigger asChild><button className={btn}><Clock3 size={14} /> Set shift <ChevronDown size={13} className="text-text-3" /></button></Dropdown.Trigger>
+          <Dropdown.Portal>
+            <Dropdown.Content side="top" align="start" sideOffset={8} collisionPadding={8} className="menu-panel anim-pop max-h-[50vh] overflow-y-auto">
+              {cats.map((c) => {
+                const list = templates.filter((t) => t.category_id === c.id);
+                return list.length ? <div key={c.id}><div className="menu-label">{c.name}</div>{list.map(item)}</div> : null;
+              })}
+              {loose.length > 0 && <>{cats.length > 0 && <div className="menu-label">Other</div>}{loose.map(item)}</>}
+            </Dropdown.Content>
+          </Dropdown.Portal>
+        </Dropdown.Root>
+        <button className={btn} onClick={() => onKind("off")}><CalendarOff size={14} /> Day off</button>
+        <Dropdown.Root>
+          <Dropdown.Trigger asChild><button className={btn}>More <ChevronDown size={13} className="text-text-3" /></button></Dropdown.Trigger>
+          <Dropdown.Portal>
+            <Dropdown.Content side="top" align="start" sideOffset={8} collisionPadding={8} className="menu-panel anim-pop">
+              <Dropdown.Item className="menu-item" onSelect={() => onKind("leave")}><Plane size={14} /> Leave</Dropdown.Item>
+              <Dropdown.Item className="menu-item" onSelect={() => onKind("pending_leave")}><Hourglass size={14} /> Pending leave</Dropdown.Item>
+              <Dropdown.Item className="menu-item" onSelect={() => onKind("sick")}><Thermometer size={14} /> Sick</Dropdown.Item>
+              <div className="menu-sep" />
+              <Dropdown.Item className="menu-item" onSelect={() => onLocation("remote")}><Home size={14} /> Work from home</Dropdown.Item>
+              <Dropdown.Item className="menu-item" onSelect={() => onLocation("onsite")}><Building2 size={14} /> Onsite</Dropdown.Item>
+            </Dropdown.Content>
+          </Dropdown.Portal>
+        </Dropdown.Root>
+        <span className="mx-1 h-5 w-px bg-line" />
+        <button className={btn} onClick={onCopy} title="Copy (Ctrl+C)"><Copy size={14} /> Copy</button>
+        <button className={btn} onClick={onPaste} disabled={!canPaste} title="Paste at the first selected cell (Ctrl+V)"><ClipboardPaste size={14} /> Paste</button>
+        <button className={cn(btn, "hover:text-bad")} onClick={onClear} title="Clear (Delete)"><Eraser size={14} /> Clear</button>
+        <span className="mx-1 h-5 w-px bg-line" />
+        <button className={cn(btn, "px-2")} onClick={onClose} aria-label="Deselect" title="Deselect (Esc)"><X size={14} /></button>
+      </div>
+    </div>
   );
 }
 

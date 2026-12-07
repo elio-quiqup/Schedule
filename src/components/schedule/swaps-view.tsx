@@ -9,7 +9,7 @@ import { Select } from "@/components/pickers";
 import { supabase } from "@/lib/supabase/client";
 import { useWorkspaceData, type WorkspaceData } from "@/lib/use-workspace-data";
 import { can, type Assignment, type Person } from "@/lib/types";
-import { iso, weekStartOf } from "@/lib/time";
+import { iso, weekStartOf, fmtSeg } from "@/lib/time";
 import { cn } from "@/lib/cn";
 import { ScheduleTabs } from "./tabs";
 
@@ -36,7 +36,7 @@ export function cellLabel(a: Assignment | null | undefined, data: WorkspaceData)
   if (!a) return "Nothing";
   if (a.kind === "shift") {
     const t = data.templates.find((x) => x.id === a.shift_template_id);
-    const base = a.segments?.length ? a.segments.map((s) => `${s.start}–${s.end}`).join(", ") : t ? (t.code || t.name) : "Shift";
+    const base = a.segments?.length ? a.segments.map(fmtSeg).join(", ") : t ? (t.code || t.name) : "Shift";
     return a.location === "remote" ? `${base} (WFH)` : base;
   }
   if (a.kind === "off") return "Off";
@@ -176,7 +176,10 @@ function SwapRow({ r, data, actions }: { r: SwapRequest; data: WorkspaceData; ac
 }
 
 /** Ask a teammate: pick them, then one or two upcoming published days where your days differ. */
-function RequestDialog({ open, onOpenChange, data, onDone }: { open: boolean; onOpenChange: (v: boolean) => void; data: WorkspaceData; onDone: () => void }) {
+/** initialPartner / initialDate: preselected when opened from the schedule's right-click menu. */
+export function RequestDialog({ open, onOpenChange, data, onDone, initialPartner, initialDate }: {
+  open: boolean; onOpenChange: (v: boolean) => void; data: WorkspaceData; onDone: () => void; initialPartner?: string; initialDate?: string;
+}) {
   const { me, workspace } = useApp();
   const [partner, setPartner] = useState("");
   const [cells, setCells] = useState<Map<string, Assignment> | null>(null);
@@ -188,7 +191,8 @@ function RequestDialog({ open, onOpenChange, data, onDone }: { open: boolean; on
   // Published days from tomorrow for the next 4 weeks.
   useEffect(() => {
     if (!open) return;
-    setPicked([]); setNote(""); setCells(null);
+    setPicked(initialDate ? [initialDate] : []); setNote(""); setCells(null);
+    if (initialPartner) setPartner(initialPartner);
     const sb = supabase();
     (async () => {
       const from = iso(weekStartOf(new Date()));
@@ -202,7 +206,7 @@ function RequestDialog({ open, onOpenChange, data, onDone }: { open: boolean; on
       }
       setCells(m);
     })();
-  }, [open, workspace.id]);
+  }, [open, workspace.id, initialDate, initialPartner]);
 
   const tomorrow = iso(addDays(new Date(), 1));
   const days = useMemo(() => {

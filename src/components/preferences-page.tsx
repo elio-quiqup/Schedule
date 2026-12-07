@@ -498,3 +498,92 @@ function strip(p: Preference) {
   return { shift_p1: p.shift_p1, shift_p2: p.shift_p2, dayoff_p1: p.dayoff_p1, dayoff_p2: p.dayoff_p2, location_pref: p.location_pref, note: p.note };
 }
 
+
+// ───────────────── On the schedule: your preferences for a week, open/close ─────────────────
+/**
+ * A compact panel at the top of the schedule, for people who submit preferences.
+ * week: the week shown on the schedule if it's still ahead, otherwise next week.
+ * Remembers open/closed per browser.
+ */
+export function PreferencesPanel({ week, data, settings }: { week: string; data: WorkspaceData; settings: PrefSettings }) {
+  const { me } = useApp();
+  const [open, setOpen] = useState(false);
+  useEffect(() => { setOpen(localStorage.getItem("cadence:prefs-panel") !== "0"); }, []);
+  const toggle = () => setOpen((v) => { localStorage.setItem("cadence:prefs-panel", v ? "0" : "1"); return !v; });
+  const [pref, setPref] = useState<Preference | null>(null);
+  const [saved, setSaved] = useState<Preference | null>(null);
+  const [saving, setSaving] = useState(false);
+  const win = prefWindow(week, settings);
+  const locked = win.state !== "open";
+  const fixedDay = useFixedDayIn(me.id, week);
+
+  useEffect(() => {
+    let live = true;
+    setPref(null);
+    supabase().from("preferences").select("*").eq("person_id", me.id).eq("week_start", week).maybeSingle()
+      .then(({ data: p }: { data: unknown }) => {
+        if (!live) return;
+        setSaved((p as Preference) ?? null);
+        setPref((p as Preference) ?? blankPref(me.id, week));
+      });
+    return () => { live = false; };
+  }, [week, me.id]);
+
+  const dirty = !!pref && JSON.stringify(strip(pref)) !== JSON.stringify(strip(saved ?? blankPref(me.id, week)));
+  async function save() {
+    if (!pref) return;
+    const err = validatePref(pref, settings);
+    if (err) { toast.error(err); return; }
+    setSaving(true);
+    const row = { ...strip(pref), person_id: me.id, week_start: week, updated_at: new Date().toISOString() };
+    const { data: res, error } = await supabase().from("preferences").upsert(row, { onConflict: "person_id,week_start" }).select().single();
+    setSaving(false);
+    if (error) { toast.error("Couldn't save your preferences", { description: error.message.includes("row-level") ? "Submissions for this week are closed." : error.message }); return; }
+    setSaved(res as Preference); setPref(res as Preference);
+    toast.success("Preferences saved", { description: `You can change them until ${format(win.lastDay, "EEE d MMM")}.` });
+  }
+
+  const t = (id: string | null) => data.templates.find((x) => x.id === id);
+  const summary = saved
+    ? [t(saved.shift_p1)?.name, saved.dayoff_p1 != null ? `${WEEKDAY_NAMES[saved.dayoff_p1]} off` : null].filter(Boolean).join(" · ") || "Submitted"
+    : null;
+  const chip = saved ? { text: "Submitted", tone: "bg-ok/15 text-ok" }
+    : win.state === "open" ? { text: `Not submitted · closes ${format(win.lastDay, "EEE d MMM")}`, tone: "bg-warn/15 text-warn" }
+    : win.state === "soon" ? { text: `Opens ${format(win.opens, "EEE d MMM")}`, tone: "bg-surface-3 text-text-2" }
+    : { text: "Closed", tone: "bg-surface-3 text-text-2" };
+
+  return (
+    <section className="mt-4 overflow-hidden rounded-2xl border border-line bg-surface">
+      <button onClick={toggle} aria-expanded={open} className="press flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 text-left hover:bg-surface-2/50">
+        <span className="text-[13.5px] font-semibold">Your preferences</span>
+        <span className="text-[12.5px] text-text-3">{format(parseISO(week), "d MMM")} – {format(addDays(parseISO(week), 6), "d MMM")}</span>
+        <span className={cn("rounded-md px-1.5 py-0.5 text-[11px] font-medium", chip.tone)}>{chip.text}</span>
+        {!open && summary && <span className="truncate text-[12px] text-text-2">{summary}</span>}
+        <ChevronRight size={15} className={cn("ml-auto text-text-3 transition-transform", open && "rotate-90")} />
+      </button>
+      {open && (
+        <div className="border-t border-line px-4 pb-4 pt-3">
+          {!pref ? <Skeleton className="h-40" /> : (
+            <>
+              {locked && (
+                <p className="mb-3 flex items-center gap-2 rounded-xl bg-surface-2 px-3 py-2 text-[12.5px] text-text-2">
+                  <Lock size={13} /> {win.state === "soon" ? `You can submit from ${format(win.opens, "EEEE d MMM")}.` : "Submissions for this week are closed. Ask your team lead if something changed."}
+                </p>
+              )}
+              <PrefForm pref={pref} onChange={setPref} templates={allowedTemplates(me, data)} settings={settings} disabled={locked}
+                allowedDays={allowedDayoffs(me.team_id, data.teamRules)} fixedDay={fixedDay} fixedWeekday={data.fixedOff?.weekday ?? 0} />
+              <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-line pt-3">
+                <Button variant="primary" size="sm" loading={saving} disabled={locked || !dirty} onClick={save}>
+                  {saved ? "Update preferences" : "Submit preferences"}
+                </Button>
+                {saved && !dirty && <span className="flex items-center gap-1.5 text-[12px] text-ok"><Check size={14} /> Submitted</span>}
+                {dirty && !locked && <span className="text-[12px] text-text-3">Unsaved changes</span>}
+                <Link href="/preferences" className="ml-auto text-[12px] text-text-3 hover:text-text">Other weeks and your owed points</Link>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}

@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
   LogIn, LogOut, Coffee, Users, Square, Home as HomeIcon, Building2, AlertTriangle, CalendarX, EyeOff, Eye,
-  SlidersHorizontal, Clock3, Circle,
+  SlidersHorizontal, Clock3, Circle, Undo2,
 } from "lucide-react";
 import { useApp } from "../app-context";
 import { Button, Skeleton } from "../ui";
@@ -23,9 +23,9 @@ import {
   type AttBreak, type AttToday,
 } from "@/lib/attendance";
 
-type Action = "in" | "out" | "break_start" | "break_end" | "meeting_start" | "meeting_end";
+type Action = "in" | "out" | "undo_out" | "break_start" | "break_end" | "meeting_start" | "meeting_end";
 const DONE: Record<Action, string> = {
-  in: "Checked in", out: "Checked out", break_start: "Break started", break_end: "Back from break",
+  in: "Checked in", out: "Checked out", undo_out: "Check-out undone: you're checked in again", break_start: "Break started", break_end: "Back from break",
   meeting_start: "Meeting started", meeting_end: "Meeting ended",
 };
 
@@ -102,6 +102,8 @@ export function ClockCard({ home = false }: { home?: boolean }) {
   const clock = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", second: "2-digit", hour12: true, timeZone: tz }).format(new Date(nowMs));
   const openMs = open ? Math.max(0, nowMs - Date.parse(open.started_at)) : 0;
   const breakLeft = Math.round(allowance - ev.breakUsed);
+  const undoLeftMs = st.day?.clock_out ? Date.parse(st.day.clock_out) + (s.undo_checkout_min ?? 10) * 60_000 - nowMs : 0;
+  const canUndoOut = undoLeftMs > 0;
   const breakOver = onBreak && allowance > 0 && ev.breakUsed > allowance + s.break_grace_min;
   // What the timer card says it is doing.
   const status = !st.day?.clock_in ? { label: "Not checked in", tone: "bg-surface-3 text-text-3", live: false }
@@ -241,10 +243,14 @@ export function ClockCard({ home = false }: { home?: boolean }) {
           />
           <ActionRow
             icon={<LogOut size={15} />} label="Check out"
-            times={st.day?.clock_out ? fmtClock(st.day.clock_out, tz) : shift && clockedIn ? `Shift ends ${fmtClock(shift.end, tz)}` : null}
-            button={clockedIn && (
-              <Button variant={open ? "secondary" : "primary"} loading={busy === "out"} onClick={() => act("out")}><LogOut size={14} /> Check out</Button>
-            )}
+            times={st.day?.clock_out ? fmtClock(st.day.clock_out, tz) : clockedIn && open ? `End your ${onBreak ? "break" : "meeting"} first` : shift && clockedIn ? `Shift ends ${fmtClock(shift.end, tz)}` : null}
+            button={clockedIn ? (
+              <Button variant={open ? "secondary" : "primary"} loading={busy === "out"} disabled={!!open}
+                title={open ? `End your ${onBreak ? "break" : "meeting"} first` : undefined} onClick={() => act("out")}><LogOut size={14} /> Check out</Button>
+            ) : canUndoOut ? (
+              <Button loading={busy === "undo_out"} onClick={() => act("undo_out")}
+                title={`Checked out by mistake? You can undo it for ${Math.ceil(undoLeftMs / 60_000)} more min`}><Undo2 size={14} /> Undo check-out</Button>
+            ) : null}
           />
           <div className="mt-1 flex flex-wrap items-center gap-2 rounded-xl border border-dashed border-line px-3 py-2.5">
             <span className="min-w-0 flex-1 text-[12px] text-text-3">

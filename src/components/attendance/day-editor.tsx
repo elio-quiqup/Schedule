@@ -225,6 +225,7 @@ export function DayHistory({ dayId, tz }: { dayId: string; tz: string }) {
     switch (e.action) {
       case "clock_in": return "Checked in";
       case "clock_out": return "Checked out";
+      case "clock_out_undone": return "Undid check-out";
       case "break_start": return "Started a break";
       case "break_end": return (e.detail as { auto?: boolean } | null)?.auto ? "Break ended at check-out" : "Ended the break";
       case "meeting_start": return "Started a meeting";

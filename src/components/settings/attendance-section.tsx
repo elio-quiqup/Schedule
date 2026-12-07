@@ -60,6 +60,7 @@ export function AttendanceSection() {
         <div className="grid gap-4">
           <div className="grid grid-cols-3 gap-4">
             {num("correction_window_days", "Can fix the last", `Days back an agent can ask for. Now: ${s.correction_window_days} days`)}
+            {num("undo_checkout_min", "Undo check-out for", "Minutes after checking out. 0 turns it off")}
           </div>
           <p className="rounded-xl bg-surface-2 px-4 py-3 text-[12px] text-text-3">
             Two role permissions change this per role, in Settings → Roles and positions: <span className="text-text-2">Attendance optional</span> (doesn&rsquo;t have to check in, never flagged)

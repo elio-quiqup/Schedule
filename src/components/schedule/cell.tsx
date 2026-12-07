@@ -2,7 +2,8 @@
 import { memo } from "react";
 import { Home, KeyRound, Lock, Globe, Clock3, AlertTriangle } from "lucide-react";
 import type { Assignment, LeaveType, OfficeKey, ShiftTemplate, Tag } from "@/lib/types";
-import { alpha, describe, overtimeMinutes } from "./logic";
+import { alpha, describe, overtimeMinutes, segmentsOf } from "./logic";
+import { fmtSeg } from "@/lib/time";
 import { hours } from "@/lib/time";
 import { cn } from "@/lib/cn";
 
@@ -39,11 +40,23 @@ export const Cell = memo(function Cell({
     const ot = overtimeMinutes(a);
     body = (
       <>
-        <span className="min-w-0 flex-1 truncate">
-          {t?.code && <span className="mr-1 font-semibold">{t.code}</span>}
-          <span className={cn(t?.code && "opacity-80")}>{describe(a, templates) || t?.name || "Shift"}</span>
-          {(custom || split) && <span className="ml-1 rounded bg-black/20 px-1 text-[9px] uppercase tracking-wide">{split ? "split" : "custom"}</span>}
-        </span>
+        {split ? (
+          // A split shift: one line per part, so both parts fit however narrow the column is.
+          <span className="flex min-w-0 flex-1 flex-col justify-center text-[10.5px] leading-[1.25]" title={`${t?.name ?? "Split shift"} · ${describe(a, templates)}`}>
+            {segmentsOf(a, templates).map((sg, i) => (
+              <span key={i} className="truncate">
+                {i === 0 && t?.code && <span className="mr-1 font-semibold">{t.code}</span>}
+                <span className={cn(t?.code && "opacity-80")}>{fmtSeg(sg)}</span>
+              </span>
+            ))}
+          </span>
+        ) : (
+          <span className="min-w-0 flex-1 truncate">
+            {t?.code && <span className="mr-1 font-semibold">{t.code}</span>}
+            <span className={cn(t?.code && "opacity-80")}>{describe(a, templates) || t?.name || "Shift"}</span>
+            {custom && <span className="ml-1 rounded bg-black/20 px-1 text-[9px] uppercase tracking-wide">custom</span>}
+          </span>
+        )}
         {ot > 0 && (
           <span className="flex items-center gap-0.5 rounded bg-black/25 px-1 text-[10px]" title={`Overtime ${hours(ot)}`}>
             <Clock3 size={9} />+{hours(ot)}
