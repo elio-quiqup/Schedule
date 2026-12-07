@@ -45,7 +45,16 @@ There are two orgs: **Quiqup (Test)**, seeded with the CS Beirut team for trying
 - **Attendance page**: leads (`attendance.manage`) see the team for any day, with live updates, team and status filters. Everyone sees their own week against the schedule.
 - Tables: `attendance_days`, `attendance_breaks`, `attendance_events` (audit log), `attendance_settings`, `attendance_corrections` (used in slice 2). No direct writes; everything goes through the RPCs.
 
-Coming next: correction requests (agent asks, lead approves) and lead edits, then attendance reports and export, then leave requests.
+## Attendance (slice 2): corrections
+
+- **Fix a day**: on My attendance, click a day (or "Fix times" on the clock card) to set the real clock-in, clock-out and breaks. A time earlier than the clock-in counts as the next day. Agents can fix the last 7 days (Settings → Attendance rules → Corrections) and need a reason; the lead approves. Sending again replaces a waiting request; it can be cancelled.
+- **Requests** tab for leads: now vs asked for, side by side, with Approve, Reject (with a note the agent sees) or "Edit the times instead". The tab shows how many are waiting.
+- **Lead edits**: click anyone's row on the Team view to change their day directly, or clear it. A direct edit settles any waiting request.
+- **History**: every day shows who did what and when, with before → after for each change.
+- **Role permissions** (Settings → Roles and positions): `attendance.exempt` ("Attendance optional": no need to clock in, never flagged; they can hide the clock card from Home) and `attendance.self_edit` ("Fix own attendance": saved without approval, still logged). Roles with Manage attendance start with both.
+- RPCs: `att_request_correction`, `att_cancel_correction`, `att_decide_correction`, `att_edit_day`, `att_corrections`. All changes go through `att_apply`, which checks the times (`att_check`) and logs them.
+
+Coming next: attendance reports and export, then leave requests.
 
 ## Run locally
 

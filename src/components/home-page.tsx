@@ -43,7 +43,7 @@ export function HomePage() {
       <p className="text-[13px] text-text-3">{format(new Date(), "EEEE d MMMM")}</p>
       <h1 className="mt-1 text-[28px] font-semibold tracking-tight">{greet}, {me.display_name}.</h1>
 
-      <div className="mt-6"><ClockCard /></div>
+      <div className="mt-6 empty:hidden"><ClockCard home /></div>
 
       <Card className="mt-4" title="Your week" description="From the published schedule" actions={<Link href="/schedule" className="flex items-center gap-1 text-[12px] font-medium text-accent">Open schedule <ArrowRight size={13} /></Link>}>
         {mine === null || !data ? (

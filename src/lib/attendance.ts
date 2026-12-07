@@ -9,10 +9,11 @@ export type AttSettings = {
   missed_out_after_min: number;
   break_grace_min: number;
   allow_unscheduled: boolean;
+  correction_window_days: number;
 };
 export const DEFAULT_ATT_SETTINGS = (workspace_id: string): AttSettings => ({
   workspace_id, late_grace_min: 5, early_leave_grace_min: 5, clock_in_early_min: 120,
-  missed_out_after_min: 240, break_grace_min: 5, allow_unscheduled: true,
+  missed_out_after_min: 240, break_grace_min: 5, allow_unscheduled: true, correction_window_days: 7,
 });
 
 /** The scheduled shift snapshot (from the published schedule). */
@@ -30,14 +31,23 @@ export type AttToday = {
   open_break: AttBreak | null; break_used_min: number; settings: AttSettings | null;
 };
 
-export type AttState = "upcoming" | "not_in" | "working" | "on_break" | "done" | "absent" | "off";
+/** A correction: the whole day as the person wants it. */
+export type AttCorrection = {
+  id: string; workspace_id: string; person_id: string; date: string;
+  want_clock_in: string | null; want_clock_out: string | null; want_breaks: { start: string; end: string | null }[];
+  reason: string; status: "pending" | "approved" | "rejected" | "cancelled";
+  created_at: string; decided_by: string | null; decided_at: string | null; decision_note: string | null;
+};
+
+export type AttState = "upcoming" | "not_in" | "working" | "on_break" | "done" | "absent" | "off" | "optional";
 export const STATE_LABEL: Record<AttState, string> = {
   upcoming: "Not started", not_in: "Not clocked in", working: "Working", on_break: "On break",
-  done: "Clocked out", absent: "No-show", off: "Not scheduled",
+  done: "Clocked out", absent: "No-show", off: "Not scheduled", optional: "Optional",
 };
 export const STATE_TONE: Record<AttState, string> = {
   upcoming: "bg-surface-3 text-text-2", not_in: "bg-warn/15 text-warn", working: "bg-ok/15 text-ok",
   on_break: "bg-accent/15 text-accent", done: "bg-surface-3 text-text-2", absent: "bg-bad/15 text-bad", off: "bg-surface-2 text-text-3",
+  optional: "bg-surface-2 text-text-3",
 };
 
 export type FlagKind = "late" | "early" | "missed_out" | "break_over" | "unscheduled" | "absent";
@@ -67,9 +77,10 @@ export function scheduledMinutes(shift: AttShift | null): number {
   return Math.max(0, minsBetween(t(shift.start), t(shift.end)) - (shift.break_minutes ?? 0));
 }
 
-/** Where someone is right now, and what needs attention, given the rules. */
+/** Where someone is right now, and what needs attention, given the rules.
+ *  exempt: their role doesn't have to clock in, so nothing is flagged. */
 export function evaluate(
-  shift: AttShift | null, day: AttDay | null, breaks: AttBreak[], s: AttSettings, nowMs: number,
+  shift: AttShift | null, day: AttDay | null, breaks: AttBreak[], s: AttSettings, nowMs: number, exempt = false,
 ): { state: AttState; flags: Flag[]; worked: number; breakUsed: number } {
   const flags: Flag[] = [];
   const breakUsed = Math.round(breakMinutes(breaks, nowMs));
@@ -79,6 +90,7 @@ export function evaluate(
   let state: AttState;
   if (day?.clock_in && !day.clock_out) state = openBreak ? "on_break" : "working";
   else if (day?.clock_in && day.clock_out) state = "done";
+  else if (exempt) state = "optional";
   else if (!shift) state = "off";
   else if (nowMs < t(shift.start) + s.late_grace_min * MIN) state = "upcoming";
   else if (nowMs < t(shift.end)) state = "not_in";
@@ -98,7 +110,7 @@ export function evaluate(
   }
   if (!shift && day?.clock_in) flags.push({ kind: "unscheduled", text: "Not on the schedule" });
   if (state === "absent") flags.push({ kind: "absent", text: "No-show" });
-  return { state, flags, worked, breakUsed };
+  return { state, flags: exempt ? [] : flags, worked, breakUsed };
 }
 
 export function fmtMins(m: number): string {
@@ -115,4 +127,25 @@ export function fmtClock(iso: string | null | undefined, tz: string): string {
 /** Today's date (yyyy-mm-dd) in a time zone. */
 export function todayIn(tz: string, d = new Date()): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+}
+
+/** "07:05" (24h, for time inputs) in a time zone. */
+export function hhmmIn(iso: string | null | undefined, tz: string): string {
+  if (!iso) return "";
+  return new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: tz }).format(new Date(iso));
+}
+function tzOffsetMs(ms: number, tz: string): number {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", {
+    timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit",
+  }).formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+  return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - Math.floor(ms / 1000) * 1000;
+}
+/** The ISO instant for a wall-clock time on a date in a time zone (plus whole days). */
+export function zonedIso(date: string, hhmm: string, tz: string, plusDays = 0): string {
+  const [y, m, d] = date.split("-").map(Number);
+  const [h, mi] = hhmm.split(":").map(Number);
+  const guess = Date.UTC(y, m - 1, d + plusDays, h, mi);
+  let ms = guess - tzOffsetMs(guess, tz);
+  ms = guess - tzOffsetMs(ms, tz);
+  return new Date(ms).toISOString();
 }

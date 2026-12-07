@@ -55,6 +55,17 @@ export function AttendanceSection() {
           {num("missed_out_after_min", "Missed clock-out after", `Minutes after the shift ends. Now: ${fmtMins(s.missed_out_after_min)}`)}
         </div>
       </Card>
+      <Card title="Corrections" description="When someone forgets to clock in or out, they open the day in Attendance and send the right times; a lead approves it.">
+        <div className="grid gap-4">
+          <div className="grid grid-cols-3 gap-4">
+            {num("correction_window_days", "Can fix the last", `Days back an agent can ask for. Now: ${s.correction_window_days} days`)}
+          </div>
+          <p className="rounded-xl bg-surface-2 px-4 py-3 text-[12px] text-text-3">
+            Two role permissions change this per role, in Settings → Roles and positions: <span className="text-text-2">Attendance optional</span> (doesn&rsquo;t have to clock in, never flagged)
+            and <span className="text-text-2">Fix own attendance</span> (changes their own times without approval). Leads and managers start with both.
+          </p>
+        </div>
+      </Card>
       <div><Button variant="primary" loading={saving} onClick={save}>Save attendance rules</Button></div>
     </div>
   );

@@ -3,18 +3,24 @@
 // shift (and onsite/remote) comes from the published schedule.
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { LogIn, LogOut, Coffee, Play, Home as HomeIcon, Building2, AlertTriangle, CalendarX } from "lucide-react";
+import { LogIn, LogOut, Coffee, Play, Home as HomeIcon, Building2, AlertTriangle, CalendarX, Pencil, EyeOff, Eye } from "lucide-react";
 import { useApp } from "../app-context";
 import { Button, Skeleton } from "../ui";
+import { DayEditor } from "./day-editor";
 import { supabase } from "@/lib/supabase/client";
 import { cn } from "@/lib/cn";
+import { can } from "@/lib/types";
 import {
   DEFAULT_ATT_SETTINGS, STATE_LABEL, STATE_TONE, evaluate, fmtClock, fmtMins, scheduledMinutes,
   type AttBreak, type AttToday,
 } from "@/lib/attendance";
 
-export function ClockCard() {
+/** home: shown on Home, where people whose attendance is optional can hide it. */
+export function ClockCard({ home = false }: { home?: boolean }) {
   const { me, workspace } = useApp();
+  const exempt = can(me, "attendance.exempt");
+  const [hidden, setHidden] = useState<boolean | null>(exempt ? null : false);
+  const [fixing, setFixing] = useState(false);
   const [st, setSt] = useState<AttToday | null>(null);
   const [breaks, setBreaks] = useState<AttBreak[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
@@ -34,6 +40,17 @@ export function ClockCard() {
     } else setBreaks([]);
   }, []);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    if (!exempt) return;
+    supabase().from("user_settings").select("hide_clock_card").eq("person_id", me.id).maybeSingle()
+      .then(({ data }: { data: { hide_clock_card: boolean } | null }) => setHidden(!!data?.hide_clock_card));
+  }, [exempt, me.id]);
+  async function setHide(v: boolean) {
+    setHidden(v);
+    const { error } = await supabase().from("user_settings").upsert({ person_id: me.id, hide_clock_card: v, updated_at: new Date().toISOString() });
+    if (error) { toast.error("Couldn't save", { description: error.message }); setHidden(!v); return; }
+    toast.success(v ? "Hidden from Home" : "Shown on Home", { description: v ? "You can still clock in from Attendance → My attendance." : undefined });
+  }
   useEffect(() => { const id = setInterval(() => setNow(Date.now()), 15_000); return () => clearInterval(id); }, []);
   // Changes made elsewhere (another tab, a lead's correction) refresh the card.
   useEffect(() => {
@@ -53,13 +70,14 @@ export function ClockCard() {
     load();
   }
 
+  if (home && exempt && hidden !== false) return null;
   if (!st) return <div className="rounded-2xl border border-line bg-surface p-5"><Skeleton className="h-20" /></div>;
 
   const tz = st.timezone || workspace.timezone;
   const s = st.settings ?? DEFAULT_ATT_SETTINGS(workspace.id);
   const nowMs = now + skew;
   const shift = st.day?.shift ?? st.shift;
-  const ev = evaluate(shift, st.day, breaks, s, nowMs);
+  const ev = evaluate(shift, st.day, breaks, s, nowMs, exempt);
   const sched = scheduledMinutes(shift);
   const openBreak = breaks.find((b) => !b.ended_at);
   const allowance = shift?.break_minutes ?? 0;
@@ -88,9 +106,20 @@ export function ClockCard() {
           ) : (
             <p className="mt-1.5 flex items-center gap-1.5 text-[13px] text-text-3"><CalendarX size={14} /> No shift on the published schedule today.</p>
           )}
+          {exempt && !st.day?.clock_in && (
+            <p className="mt-1 text-[12px] text-text-3">
+              Clocking in is optional for your role.{" "}
+              <button className="press inline-flex items-center gap-1 text-accent hover:underline" onClick={() => setHide(!hidden)}>
+                {home || !hidden ? <><EyeOff size={12} /> Hide from Home</> : <><Eye size={12} /> Show on Home</>}
+              </button>
+            </p>
+          )}
         </div>
 
         <div className="flex items-center gap-2">
+          {st.day?.clock_out && (
+            <Button variant="ghost" onClick={() => setFixing(true)}><Pencil size={14} /> Fix times</Button>
+          )}
           {!st.day?.clock_in && (
             <Button
               variant="primary" loading={busy === "in"} disabled={!canClockIn || tooEarly}
@@ -123,6 +152,10 @@ export function ClockCard() {
             tone={allowance && ev.breakUsed > allowance + s.break_grace_min ? "warn" : undefined}
           />
         </div>
+      )}
+      {fixing && st.date && (
+        <DayEditor open onOpenChange={setFixing} mode={can(me, "attendance.self_edit") ? "self" : "request"} person={me}
+          date={st.date} tz={tz} shift={shift} day={st.day} breaks={breaks} onSaved={load} />
       )}
       {tooEarly && shift && (
         <p className="mt-3 text-[12px] text-text-3">Clock-in opens at {fmtClock(new Date(new Date(shift.start).getTime() - s.clock_in_early_min * 60_000).toISOString(), tz)}.</p>
