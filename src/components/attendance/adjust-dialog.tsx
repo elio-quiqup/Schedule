@@ -109,7 +109,7 @@ export function AdjustDialog({
     if (res.error) { toast.error(res.error.message); return; }
     attendanceChanged();
     const applied = mode === "lead" || (res.data as { applied?: boolean } | null)?.applied;
-    toast.success(applied ? "Time adjusted" : "Sent to your lead", { description: applied ? undefined : "You'll see the answer on Attendance." });
+    toast.success(applied ? "Time adjusted" : "Sent to your lead", { description: applied ? undefined : "You'll see the answer on Team status." });
     onOpenChange(false); onSaved?.();
   }
 

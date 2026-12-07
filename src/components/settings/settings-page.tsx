@@ -10,6 +10,7 @@ import {
   OrganizationSection, TeamsSection, RolesSection, ShiftsSection, TagsSection, KeysSection, LeaveSection, StaffingSection, PreferencesSection,
 } from "./sections";
 import { AttendanceSection } from "./attendance-section";
+import { IntegrationsSection } from "./integrations-section";
 
 const TABS = [
   { group: "Structure", items: [
@@ -26,6 +27,7 @@ const TABS = [
   ] },
   { group: "Preferences", items: [{ id: "preferences", label: "Preferences and scoring", perm: "settings.manage" }] },
   { group: "Attendance", items: [{ id: "attendance", label: "Attendance rules", perm: "settings.manage" }] },
+  { group: "Connections", items: [{ id: "integrations", label: "Integrations", perm: "settings.manage" }] },
 ];
 
 export function SettingsPage() {
@@ -87,6 +89,7 @@ export function SettingsPage() {
             {tab === "leave" && <LeaveSection data={data} reload={reload} />}
             {tab === "preferences" && <PreferencesSection />}
             {tab === "attendance" && <AttendanceSection />}
+            {tab === "integrations" && <IntegrationsSection />}
           </>
         )}
       </div>

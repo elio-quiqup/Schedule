@@ -1,0 +1,144 @@
+"use client";
+// Live statuses from connected platforms (Maqsam, Freshchat…) on Team status.
+//   - PlatformBar: one line per enabled platform: when it last updated, how many are in each state,
+//     and a notice if it's failing (the page keeps working with the last known statuses).
+//   - PlatformChips: a person's status on each platform, with the platform's name.
+//   - TeamPlatforms: the read-only team view everyone gets (statuses only, no attendance details).
+import { useMemo, useState } from "react";
+import { AlertTriangle, Search } from "lucide-react";
+import { Skeleton } from "../ui";
+import { Select } from "../pickers";
+import { cn } from "@/lib/cn";
+import type { Person, Team } from "@/lib/types";
+import {
+  TONE_CLASS, ago, providerName, sourceNotice, statusesFor, type PersonStatus, type PresenceBoard, type Tone,
+} from "@/lib/integrations";
+
+const TONE_ORDER: Tone[] = ["available", "busy", "away", "offline", "unknown"];
+const TONE_WORD: Record<Tone, string> = { available: "available", busy: "busy", away: "away", offline: "offline", unknown: "unknown" };
+const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+
+export function PlatformBar({ board, personIds, now }: { board: PresenceBoard | undefined; personIds: string[]; now: number }) {
+  if (!board?.sources.length) return null;
+  const ids = new Set(personIds);
+  return (
+    <div className="mt-3 grid gap-1.5">
+      {board.sources.map((s) => {
+        const rows = board.rows.filter((r) => r.provider === s.provider && ids.has(r.person_id));
+        const count = (t: Tone) => rows.filter((r) => r.tone === t).length;
+        const notice = sourceNotice(s, now);
+        const bad = s.health !== "ok";
+        return (
+          <div key={s.provider} className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border px-3 py-1.5 text-[12px]",
+            bad ? "border-warn/40 bg-warn/[0.06]" : "border-line bg-surface")}>
+            <span className="font-semibold">{providerName(s.provider)}</span>
+            {TONE_ORDER.filter((t) => count(t) > 0).map((t) => (
+              <span key={t} className="flex items-center gap-1.5 text-text-2">
+                <span className={cn("size-1.5 rounded-full", TONE_CLASS[t].dot)} />
+                <span className="tabular-nums">{count(t)}</span> {TONE_WORD[t]}
+              </span>
+            ))}
+            {rows.length === 0 && <span className="text-text-3">No one here is matched yet</span>}
+            {notice && <span className={cn("flex items-center gap-1", bad ? "text-warn" : "text-text-3")}>{bad && <AlertTriangle size={12} />}{notice}</span>}
+            <span className="ml-auto text-text-3" title={s.last_sync_at ? new Date(s.last_sync_at).toLocaleString() : undefined}>
+              Updated {ago(s.last_sync_at, now)}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export function PlatformChips({ statuses, now, className }: { statuses: PersonStatus[]; now: number; className?: string }) {
+  if (!statuses.length) return null;
+  return (
+    <span className={cn("flex flex-wrap gap-1", className)}>
+      {statuses.map((s) => s.missing ? (
+        <span key={s.provider} title={`Not matched to anyone on ${s.name}. A lead can link them in Settings → Integrations.`}
+          className="whitespace-nowrap rounded-md border border-dashed border-line-strong px-1.5 py-[1px] text-[11px] text-text-3">
+          Not on {s.name}
+        </span>
+      ) : (
+        <span key={s.provider}
+          title={`${s.name}: ${s.label}${s.since ? ` since ${clock(s.since)}` : ""} · updated ${ago(s.updatedAt, now)}${s.stale ? " (last known)" : ""}`}
+          className={cn("flex items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] font-medium", TONE_CLASS[s.tone].chip, s.stale && "opacity-60")}>
+          <span className="font-normal opacity-75">{s.name}</span>
+          <span className={cn("size-1.5 rounded-full", TONE_CLASS[s.tone].dot)} />
+          {s.label}
+          {s.since && <span className="font-normal opacity-75">· {ago(s.since, now).replace(" ago", "").replace("just now", "now")}</span>}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** Everyone's view: who's available where, by team. No attendance details. */
+export function TeamPlatforms({ board, people, teams, positions, now, loading }: {
+  board: PresenceBoard | undefined; people: Person[]; teams: Team[]; positions: Map<string, string>; now: number; loading: boolean;
+}) {
+  const [q, setQ] = useState("");
+  const [team, setTeam] = useState("all");
+  const [tone, setTone] = useState<Tone | "all">("all");
+  const needle = q.trim().toLowerCase();
+  const rank = (statuses: PersonStatus[]) => Math.min(...statuses.map((s) => (s.missing ? 9 : TONE_ORDER.indexOf(s.tone))), 9);
+  const items = useMemo(() => people
+    .filter((p) => team === "all" || p.team_id === team)
+    .filter((p) => !needle || p.display_name.toLowerCase().includes(needle) || p.full_name.toLowerCase().includes(needle))
+    .map((p) => ({ p, statuses: statusesFor(board, p.id, now) }))
+    .filter((x) => tone === "all" || x.statuses.some((s) => !s.missing && s.tone === tone))
+    .sort((a, b) => rank(a.statuses) - rank(b.statuses) || a.p.display_name.localeCompare(b.p.display_name)),
+  [people, team, needle, board, now, tone]);
+  const groups = [...teams.filter((t) => !t.archived).map((t) => ({ id: t.id, name: t.name, color: t.color })), { id: "", name: "No team", color: "#8a8a8a" }]
+    .map((g) => ({ ...g, items: items.filter((x) => (x.p.team_id ?? "") === g.id) }))
+    .filter((g) => g.items.length > 0);
+
+  return (
+    <>
+      <div className="mt-5 flex flex-wrap items-center gap-2">
+        <div className="relative">
+          <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-text-3" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a teammate…" aria-label="Find a teammate"
+            className="h-8 w-52 rounded-lg border border-line bg-surface-2 pl-8 pr-2 text-[13px] outline-none placeholder:text-text-3 focus:border-accent/60" />
+        </div>
+        <Select size="sm" ariaLabel="Team" className="w-40" value={team} onChange={setTeam}
+          options={[{ value: "all", label: "All teams" }, ...teams.filter((t) => !t.archived).map((t) => ({ value: t.id, label: t.name, color: t.color }))]} />
+        <Select size="sm" ariaLabel="Status" className="w-40" value={tone} onChange={(v) => setTone(v as Tone | "all")}
+          options={[{ value: "all", label: "Any status" }, ...TONE_ORDER.slice(0, 4).map((t) => ({ value: t, label: TONE_WORD[t][0].toUpperCase() + TONE_WORD[t].slice(1) }))]} />
+        <span className="ml-auto flex items-center gap-1.5 text-[12px] text-text-2"><span className="size-1.5 animate-pulse rounded-full bg-ok" /> Live</span>
+      </div>
+      <PlatformBar board={board} personIds={people.map((p) => p.id)} now={now} />
+      {loading ? (
+        <div className="mt-3 grid gap-2">{Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-12 rounded-xl" />)}</div>
+      ) : groups.length === 0 ? (
+        <p className="mt-3 rounded-2xl border border-dashed border-line p-10 text-center text-[13px] text-text-3">No one matches.</p>
+      ) : (
+        <div className="mt-3 grid gap-5">
+          {groups.map((g) => (
+            <section key={g.id || "none"}>
+              <div className="mb-2 flex items-center gap-2 border-b border-line pb-1.5">
+                <span className="size-2 rounded-full" style={{ background: g.color }} />
+                <h2 className="text-[13px] font-semibold">{g.name}</h2>
+                <span className="text-[12px] text-text-3">{g.items.length}</span>
+              </div>
+              <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+                {g.items.map(({ p, statuses }) => (
+                  <div key={p.id} className="flex items-center gap-3 rounded-xl border border-line bg-surface px-3 py-2.5">
+                    <span className="grid size-8 shrink-0 place-items-center rounded-full text-[11px] font-semibold text-black/75" style={{ background: p.color }}>
+                      {p.display_name.split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase()}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[13px] font-medium">{p.display_name}</span>
+                      <span className="block truncate text-[11.5px] text-text-3">{(p.position_id && positions.get(p.position_id)) || "No position"}</span>
+                    </span>
+                    <PlatformChips statuses={statuses} now={now} className="max-w-[60%] justify-end" />
+                  </div>
+                ))}
+              </div>
+            </section>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}

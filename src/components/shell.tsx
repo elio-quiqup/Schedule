@@ -18,7 +18,7 @@ const NAV_GROUPS: { label?: string; items: { href: string; label: string; icon: 
   { label: "Work", items: [
     { href: "/schedule", label: "Schedule", icon: CalendarDays },
     { href: "/preferences", label: "Preferences", icon: ListOrdered },
-    { href: "/attendance", label: "Attendance", icon: Clock },
+    { href: "/team-status", label: "Team status", icon: Clock },
   ] },
   { label: "Team", items: [
     { href: "/people", label: "People", icon: Users },

@@ -57,7 +57,7 @@ export function ClockCard({ home = false }: { home?: boolean }) {
     setHidden(v);
     const { error } = await supabase().from("user_settings").upsert({ person_id: me.id, hide_clock_card: v, updated_at: new Date().toISOString() });
     if (error) { toast.error("Couldn't save", { description: error.message }); setHidden(!v); return; }
-    toast.success(v ? "Hidden from Home" : "Shown on Home", { description: v ? "You can still check in from Attendance → My attendance." : undefined });
+    toast.success(v ? "Hidden from Home" : "Shown on Home", { description: v ? "You can still check in from Team status → My attendance." : undefined });
   }
   useEffect(() => {
     const tick = () => setNow(Date.now());

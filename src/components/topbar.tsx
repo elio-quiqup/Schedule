@@ -120,7 +120,7 @@ function ProfileMenu({ notify }: { notify: ReturnType<typeof useNotificationPref
 type Result = {
   id: string; group: "Pages" | "People" | "Keys" | "Shifts";
   label: string; sub?: string; color?: string; icon?: React.ComponentType<{ size?: number; className?: string }>;
-  href: string; alt?: { label: string; href: string };
+  href: string; alt?: { label: string; href: string }; keywords?: string;
 };
 
 function SearchPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
@@ -152,7 +152,7 @@ function SearchPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (v
     { id: "p-home", group: "Pages", label: "Home", icon: Home, href: "/home" },
     { id: "p-schedule", group: "Pages", label: "Schedule", icon: CalendarDays, href: "/schedule" },
     { id: "p-prefs", group: "Pages", label: "Preferences", icon: ListOrdered, href: "/preferences" },
-    { id: "p-att", group: "Pages", label: "Attendance", icon: Clock3, href: "/attendance" },
+    { id: "p-att", group: "Pages", label: "Team status", icon: Clock3, href: "/team-status", keywords: "attendance check in out presence maqsam freshchat" },
     { id: "p-keys", group: "Pages", label: "Keys", icon: KeyRound, href: "/keys" },
     ...(can(me, "attendance.manage") ? [{ id: "p-reports", group: "Pages" as const, label: "Reports", icon: BarChart3, href: "/reports" }] : []),
     ...(can(me, "people.manage") ? [{ id: "p-people", group: "Pages" as const, label: "People", icon: Users, href: "/people" }] : []),
@@ -164,7 +164,7 @@ function SearchPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (v
     const hit = (...xs: (string | null | undefined)[]) => !term || xs.some((x) => x?.toLowerCase().includes(term));
     const teamName = (id: string | null) => src?.teams.find((t) => t.id === id)?.name;
     const out: Result[] = [];
-    out.push(...pages.filter((p) => term && hit(p.label)));
+    out.push(...pages.filter((p) => term && hit(p.label, p.keywords)));
     for (const p of src?.people ?? []) if (hit(p.full_name, p.display_name, teamName(p.team_id))) out.push({
       id: p.id, group: "People", label: p.full_name, sub: [p.display_name !== p.full_name && p.display_name, teamName(p.team_id)].filter(Boolean).join(" · "),
       color: p.color, href: `/schedule?q=${encodeURIComponent(p.display_name)}`,

@@ -56,7 +56,7 @@ export function AttendanceSection() {
           {num("missed_out_after_min", "Missed check-out after", `Minutes after the shift ends. Now: ${fmtMins(s.missed_out_after_min)}`)}
         </div>
       </Card>
-      <Card title="Corrections" description="When someone forgets to check in or out, they open the day in Attendance and send the right times; a lead approves it.">
+      <Card title="Corrections" description="When someone forgets to check in or out, they open the day in Team status → My attendance and send the right times; a lead approves it.">
         <div className="grid gap-4">
           <div className="grid grid-cols-3 gap-4">
             {num("correction_window_days", "Can fix the last", `Days back an agent can ask for. Now: ${s.correction_window_days} days`)}
