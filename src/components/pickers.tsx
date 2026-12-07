@@ -52,9 +52,13 @@ export function Select({
 }
 
 // ── Time ──
+// Values are "HH:mm" (24h, what the database and zonedIso use). On screen they read like the
+// rest of the app, "9:05 AM". Typing accepts "9", "905", "9:05", "9:05 pm" or "21:05".
 const pad = (n: number) => String(n).padStart(2, "0");
 function normalizeTime(raw: string): string | null {
-  const s = raw.trim().replace(/[.\s]/g, ":");
+  let s = raw.trim().toLowerCase();
+  const pm = /p\.?m?\.?$/.test(s), am = /a\.?m?\.?$/.test(s);
+  s = s.replace(/\s*[ap]\.?m?\.?$/, "").replace(/[.\s]/g, ":");
   let h: number, m: number;
   const hm = s.match(/^(\d{1,2}):(\d{1,2})$/);
   const digits = s.match(/^(\d{1,4})$/);
@@ -63,83 +67,118 @@ function normalizeTime(raw: string): string | null {
     const d = digits[1];
     if (d.length <= 2) { h = +d; m = 0; } else { h = +d.slice(0, d.length - 2); m = +d.slice(-2); }
   } else return null;
+  if (pm || am) {
+    if (h < 1 || h > 12) return null;
+    h = (h % 12) + (pm ? 12 : 0);
+  }
   if (h > 24 || m > 59 || (h === 24 && m > 0)) return null;
   return `${pad(h === 24 ? 0 : h)}:${pad(m)}`;
 }
+/** "21:05" → "9:05 PM" */
+export function time12(v: string): string {
+  if (!v) return "";
+  const [h, m] = v.split(":").map(Number);
+  return `${h % 12 || 12}:${pad(m)} ${h < 12 ? "AM" : "PM"}`;
+}
+const hourLabel = (h: number) => `${h % 12 || 12} ${h < 12 ? "AM" : "PM"}`;
 
 export function TimeInput({
-  value, onChange, className, step = 5, ariaLabel,
-}: { value: string; onChange: (v: string) => void; className?: string; step?: number; ariaLabel?: string }) {
-  const [text, setText] = useState(value);
+  value, onChange, className, step = 5, ariaLabel, size = "sm", allowEmpty = false, placeholder = "--:--", disabled = false,
+}: {
+  value: string; onChange: (v: string) => void; className?: string; step?: number; ariaLabel?: string;
+  /** sm matches small selects and buttons (h-8); md matches Input (h-10). */
+  size?: "sm" | "md";
+  /** Clearing the field sets "" (e.g. "no check-out yet"). */
+  allowEmpty?: boolean; placeholder?: string; disabled?: boolean;
+}) {
+  const [text, setText] = useState(time12(value));
   const [open, setOpen] = useState(false);
   const [bad, setBad] = useState(false);
-  useEffect(() => setText(value), [value]);
-  const [h, m] = (value || "09:00").split(":").map(Number);
+  useEffect(() => setText(time12(value)), [value]);
+  const [h, m] = value ? value.split(":").map(Number) : [-1, -1];
   const hourCol = useRef<HTMLDivElement>(null);
   const minCol = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
     const id = requestAnimationFrame(() => {
-      hourCol.current?.querySelector<HTMLElement>("[data-on=true]")?.scrollIntoView({ block: "center" });
-      minCol.current?.querySelector<HTMLElement>("[data-on=true]")?.scrollIntoView({ block: "center" });
+      for (const col of [hourCol.current, minCol.current]) {
+        (col?.querySelector<HTMLElement>("[data-on=true]") ?? col?.querySelector<HTMLElement>("[data-default=true]"))?.scrollIntoView({ block: "center" });
+      }
     });
     return () => cancelAnimationFrame(id);
   }, [open]);
 
   const commit = () => {
+    if (!text.trim() && allowEmpty) { setBad(false); if (value) onChange(""); return; }
     const t = normalizeTime(text);
-    if (t) { setBad(false); setText(t); if (t !== value) onChange(t); }
-    else { setBad(true); setText(value); setTimeout(() => setBad(false), 320); }
+    if (t) { setBad(false); setText(time12(t)); if (t !== value) onChange(t); }
+    else { setBad(true); setText(time12(value)); setTimeout(() => setBad(false), 320); }
   };
   const mins = Array.from({ length: Math.ceil(60 / step) }, (_, i) => i * step);
-  if (!mins.includes(m)) mins.push(m), mins.sort((a, b) => a - b);
+  if (m >= 0 && !mins.includes(m)) mins.push(m), mins.sort((a, b) => a - b);
+  const curH = h >= 0 ? h : 9, curM = m >= 0 ? m : 0;
 
   return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
+    <Popover.Root open={open} onOpenChange={(v) => !disabled && setOpen(v)}>
       <Popover.Anchor asChild>
-        <div className={cn("flex h-9 items-center rounded-lg border border-line bg-surface focus-within:border-accent/60", bad && "anim-shake border-bad/60", className)}>
+        <div className={cn(
+          "flex items-center border border-line bg-surface-2 transition-colors focus-within:border-accent/60 focus-within:bg-surface hover:border-line-strong",
+          size === "md" ? "h-10 rounded-xl" : "h-8 rounded-lg",
+          disabled && "pointer-events-none opacity-50",
+          bad && "anim-shake border-bad/60", className,
+        )}>
           <input
             aria-label={ariaLabel}
             value={text}
-            inputMode="numeric"
-            placeholder="hh:mm"
+            disabled={disabled}
+            placeholder={placeholder}
             onChange={(e) => setText(e.target.value)}
             onBlur={commit}
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commit(); } }}
-            className="h-full w-full min-w-0 bg-transparent px-2.5 font-mono text-[13px] tabular-nums outline-none placeholder:text-text-3"
+            className={cn("h-full w-full min-w-0 bg-transparent tabular-nums text-text outline-none placeholder:text-text-3",
+              size === "md" ? "px-3 text-[13px]" : "px-2.5 text-[12.5px]")}
           />
           <Popover.Trigger asChild>
-            <button aria-label="Pick a time" className="press grid h-full w-8 shrink-0 place-items-center text-text-3 hover:text-text">
+            <button type="button" aria-label="Pick a time" disabled={disabled}
+              className="press grid h-full w-8 shrink-0 place-items-center text-text-3 hover:text-text">
               <Clock3 size={14} />
             </button>
           </Popover.Trigger>
         </div>
       </Popover.Anchor>
       <Popover.Portal>
-        <Popover.Content align="start" sideOffset={6} collisionPadding={8} onOpenAutoFocus={(e) => e.preventDefault()} className="menu-panel anim-pop flex !min-w-0 gap-1 p-1.5">
-          {[
-            { ref: hourCol, items: Array.from({ length: 24 }, (_, i) => i), on: h, set: (v: number) => onChange(`${pad(v)}:${pad(m)}`), label: "Hour" },
-            { ref: minCol, items: mins, on: m, set: (v: number) => onChange(`${pad(h)}:${pad(v)}`), label: "Minute" },
-          ].map((col) => (
-            <div key={col.label} ref={col.ref} role="listbox" aria-label={col.label} className="h-56 w-14 overflow-y-auto [scrollbar-width:none]">
-              {col.items.map((v) => (
-                <button
-                  key={v}
-                  role="option"
-                  aria-selected={v === col.on}
-                  data-on={v === col.on}
-                  onClick={() => col.set(v)}
-                  className={cn(
-                    "press block h-8 w-full rounded-lg font-mono text-[13px] tabular-nums",
-                    v === col.on ? "bg-accent text-accent-ink" : "text-text hover:bg-surface-3",
-                  )}
-                >
-                  {pad(v)}
-                </button>
-              ))}
-            </div>
-          ))}
+        <Popover.Content align="start" sideOffset={6} collisionPadding={8} onOpenAutoFocus={(e) => e.preventDefault()} className="menu-panel anim-pop flex !min-w-0 flex-col p-1.5">
+          <div className="flex gap-1">
+            {[
+              { ref: hourCol, items: Array.from({ length: 24 }, (_, i) => i), on: h, def: curH, fmt: hourLabel, set: (v: number) => onChange(`${pad(v)}:${pad(curM)}`), label: "Hour", w: "w-[68px]" },
+              { ref: minCol, items: mins, on: m, def: curM, fmt: (v: number) => pad(v), set: (v: number) => onChange(`${pad(curH)}:${pad(v)}`), label: "Minute", w: "w-12" },
+            ].map((col) => (
+              <div key={col.label} ref={col.ref} role="listbox" aria-label={col.label} className={cn("h-56 overflow-y-auto [scrollbar-width:none]", col.w)}>
+                {col.items.map((v) => (
+                  <button
+                    type="button"
+                    key={v}
+                    role="option"
+                    aria-selected={v === col.on}
+                    data-on={v === col.on}
+                    data-default={v === col.def}
+                    onClick={() => col.set(v)}
+                    className={cn(
+                      "press block h-8 w-full rounded-lg text-[12.5px] tabular-nums",
+                      v === col.on ? "bg-accent font-semibold text-accent-ink" : "text-text hover:bg-surface-3",
+                    )}
+                  >
+                    {col.fmt(v)}
+                  </button>
+                ))}
+              </div>
+            ))}
+          </div>
+          {allowEmpty && value && (
+            <button type="button" onClick={() => { onChange(""); setOpen(false); }}
+              className="press mt-1 h-7 rounded-lg text-[12px] text-text-2 hover:bg-surface-3">Clear</button>
+          )}
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
@@ -167,8 +206,8 @@ export function DatePicker({
         <Popover.Content align={align} sideOffset={6} collisionPadding={8} className="menu-panel anim-pop w-[264px] p-3">
           <div className="mb-2 flex items-center">
             <span className="text-[13px] font-semibold">{format(month, "MMMM yyyy")}</span>
-            <button aria-label="Previous month" onClick={() => setMonth(addMonths(month, -1))} className="press ml-auto grid size-7 place-items-center rounded-lg text-text-2 hover:bg-surface-3"><ChevronLeft size={15} /></button>
-            <button aria-label="Next month" onClick={() => setMonth(addMonths(month, 1))} className="press grid size-7 place-items-center rounded-lg text-text-2 hover:bg-surface-3"><ChevronRight size={15} /></button>
+            <button type="button" aria-label="Previous month" onClick={() => setMonth(addMonths(month, -1))} className="press ml-auto grid size-7 place-items-center rounded-lg text-text-2 hover:bg-surface-3"><ChevronLeft size={15} /></button>
+            <button type="button" aria-label="Next month" onClick={() => setMonth(addMonths(month, 1))} className="press grid size-7 place-items-center rounded-lg text-text-2 hover:bg-surface-3"><ChevronRight size={15} /></button>
           </div>
           <div className="grid grid-cols-7 gap-0.5 text-center">
             {["M", "T", "W", "T", "F", "S", "S"].map((d, i) => <span key={i} className="py-1 text-[10.5px] font-medium text-text-3">{d}</span>)}

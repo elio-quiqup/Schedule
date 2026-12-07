@@ -1,12 +1,11 @@
 "use client";
 // Attendance page.
 //  - Team (leads with attendance.manage): everyone's status for a date, live, as cards grouped by team
-//    (or a list). "Adjust times" fixes one clock-in, clock-out, break or meeting.
+//    (or a list). "Adjust times" fixes one check-in, check-out, break or meeting.
 //  - Requests (leads): correction requests to approve or reject.
 //  - My attendance (everyone): your own week, shift vs clock times, with flags, and "Fix" to correct a day.
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { addDays, format, parseISO } from "date-fns";
-import { toast } from "sonner";
 import {
   AlertTriangle, Building2, CalendarDays, ChevronLeft, ChevronRight, Home as HomeIcon, Users, Inbox, Pencil, Clock3,
   Coffee, Video, LogIn, LogOut, Sun, Search, LayoutGrid, List, SlidersHorizontal,
@@ -17,27 +16,19 @@ import { DatePicker, Select } from "../pickers";
 import { ClockCard } from "./clock-card";
 import { DayEditor, type EditorMode } from "./day-editor";
 import { AdjustDialog } from "./adjust-dialog";
-import { Requests, usePendingCount } from "./requests";
-import { supabase } from "@/lib/supabase/client";
+import { Requests } from "./requests";
+import { useAttBoard, useAttRange, useAttSettings, usePendingCount, type AttRow } from "@/lib/attendance-data";
 import { useWorkspaceData } from "@/lib/use-workspace-data";
 import { cn } from "@/lib/cn";
 import { can, type Person } from "@/lib/types";
 import { iso, weekDays, weekStartOf } from "@/lib/time";
 import {
-  DEFAULT_ATT_SETTINGS, FLAG_LABEL, STATE_LABEL, STATE_TONE, evaluate, fmtClock, fmtMins, isMeeting, scheduledMinutes, todayIn,
-  type AttBreak, type AttCorrection, type AttDay, type AttSettings, type AttShift, type AttState, type FlagKind,
+  FLAG_LABEL, STATE_LABEL, STATE_TONE, evaluate, fmtClock, fmtMins, isMeeting, scheduledMinutes, todayIn,
+  type AttCorrection, type AttShift, type AttState, type FlagKind,
 } from "@/lib/attendance";
 
-type Row = { date?: string; person_id?: string; exempt?: boolean; cell?: string | null; shift: AttShift | null; day: AttDay | null; breaks: AttBreak[] };
+type Row = AttRow;
 
-function useAttSettings(workspaceId: string) {
-  const [s, setS] = useState<AttSettings>(DEFAULT_ATT_SETTINGS(workspaceId));
-  useEffect(() => {
-    supabase().from("attendance_settings").select("*").eq("workspace_id", workspaceId).maybeSingle()
-      .then(({ data }: { data: AttSettings | null }) => { if (data) setS(data); });
-  }, [workspaceId]);
-  return s;
-}
 function useNow(ms = 30_000) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const id = setInterval(() => setNow(Date.now()), ms); return () => clearInterval(id); }, [ms]);
@@ -53,7 +44,7 @@ export function AttendancePage() {
     <div className="px-6 pb-12 pt-5">
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-[24px] font-semibold tracking-tight">Attendance</h1>
-        <span className="text-[13px] text-text-3">Clock times against the published schedule.</span>
+        <span className="text-[13px] text-text-3">Check-in and check-out times against the published schedule.</span>
         {lead && (
           <div className="ml-auto">
             <Segmented size="sm" value={tab} onChange={setTab} options={[
@@ -87,8 +78,6 @@ function TeamDay() {
   const [filter, setFilter] = useState<Filter>("all");
   const [view, setView] = useState<"cards" | "list">("cards");
   const [perRow, setPerRow] = useState("3");
-  const [rows, setRows] = useState<Row[] | null>(null);
-  const [pending, setPending] = useState<AttCorrection[]>([]);
   const [adjusting, setAdjusting] = useState<Row | null>(null);
   const [editing, setEditing] = useState<Row | null>(null);
 
@@ -101,26 +90,10 @@ function TeamDay() {
   const pickView = (v: "cards" | "list") => { setView(v); localStorage.setItem("att-board-view", v); };
   const pickPerRow = (n: string) => { setPerRow(n); localStorage.setItem("att-board-per-row", n); };
 
-  const load = useCallback(async () => {
-    const sb = supabase();
-    const [{ data: res, error }, { data: corr }] = await Promise.all([
-      sb.rpc("att_board", { p_ws: workspace.id, p_date: date }),
-      sb.from("attendance_corrections").select("*").eq("workspace_id", workspace.id).eq("date", date).eq("status", "pending"),
-    ]);
-    if (error) { toast.error("Couldn't load attendance", { description: error.message }); return; }
-    setRows((res ?? []) as Row[]);
-    setPending((corr ?? []) as AttCorrection[]);
-  }, [workspace.id, date]);
-  useEffect(() => { setRows(null); load(); }, [load]);
-  useEffect(() => {
-    const sb = supabase();
-    const ch = sb.channel(`att-board-${workspace.id}`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "attendance_days", filter: `workspace_id=eq.${workspace.id}` }, () => load())
-      .on("postgres_changes", { event: "*", schema: "public", table: "attendance_breaks" }, () => load())
-      .on("postgres_changes", { event: "*", schema: "public", table: "attendance_corrections", filter: `workspace_id=eq.${workspace.id}` }, () => load())
-      .subscribe();
-    return () => { sb.removeChannel(ch); };
-  }, [workspace.id, load]);
+  // Cached per workspace and date, live, refreshed after any attendance change.
+  const { data: board, error: loadError } = useAttBoard(workspace.id, date);
+  const rows: Row[] | null = board?.rows ?? null;
+  const pending = board?.pending ?? [];
 
   const people = useMemo(() => new Map((data?.people ?? []).map((p) => [p.id, p])), [data]);
   const positions = useMemo(() => new Map((data?.positions ?? []).map((p) => [p.id, p.name])), [data]);
@@ -160,12 +133,12 @@ function TeamDay() {
 
   const tiles: { key: Tile; label: string; icon: React.ReactNode; tone?: string }[] = [
     { key: "all", label: "Everyone", icon: <Users size={13} /> },
-    { key: "working", label: "Working", icon: <Clock3 size={13} />, tone: "text-ok" },
-    { key: "on_break", label: "On a break", icon: <Coffee size={13} />, tone: "text-accent" },
+    { key: "working", label: "Checked in", icon: <Clock3 size={13} />, tone: "text-ok" },
+    { key: "on_break", label: "On break", icon: <Coffee size={13} />, tone: "text-accent" },
     { key: "in_meeting", label: "In a meeting", icon: <Video size={13} />, tone: "text-sky-500" },
-    { key: "not_in", label: "Not clocked in", icon: <LogIn size={13} />, tone: "text-warn" },
+    { key: "not_in", label: "Not checked in", icon: <LogIn size={13} />, tone: "text-warn" },
     { key: "absent", label: "No-show", icon: <AlertTriangle size={13} />, tone: "text-bad" },
-    { key: "done", label: "Clocked out", icon: <LogOut size={13} /> },
+    { key: "done", label: "Checked out", icon: <LogOut size={13} /> },
     { key: "leave", label: "Leave", icon: <CalendarDays size={13} /> },
     { key: "dayoff", label: "Off", icon: <Sun size={13} /> },
   ];
@@ -235,7 +208,9 @@ function TeamDay() {
         <span className="ml-auto">Times in {tz}</span>
       </div>
 
-      {rows === null || !data ? (
+      {loadError && rows === null ? (
+        <p className="mt-3 rounded-2xl border border-line p-6 text-center text-[13px] text-bad">Couldn&apos;t load attendance: {loadError}</p>
+      ) : rows === null || !data ? (
         <div className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-3">{Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-56 rounded-2xl" />)}</div>
       ) : shown.length === 0 ? (
         <p className="mt-3 rounded-2xl border border-dashed border-line p-10 text-center text-[13px] text-text-3">No one matches.</p>
@@ -290,16 +265,16 @@ function TeamDay() {
       {adjusting && (
         <AdjustDialog open onOpenChange={(v) => !v && setAdjusting(null)} mode="lead"
           person={people.get(adjusting.person_id!) ?? { id: adjusting.person_id!, display_name: "Someone" }}
-          date={date} tz={tz} shift={adjusting.shift} day={adjusting.day} breaks={adjusting.breaks} onSaved={load}
+          date={date} tz={tz} shift={adjusting.shift} day={adjusting.day} breaks={adjusting.breaks}
           onFullDay={() => setEditing(adjusting)} />
       )}
       {editing && (
         <DayEditor open onOpenChange={(v) => !v && setEditing(null)} mode="lead"
           person={people.get(editing.person_id!) ?? { id: editing.person_id!, display_name: "Someone" }}
-          date={date} tz={tz} shift={editing.shift} day={editing.day} breaks={editing.breaks} onSaved={load} />
+          date={date} tz={tz} shift={editing.shift} day={editing.day} breaks={editing.breaks} />
       )}
       <p className="mt-3 text-[11.5px] text-text-3">
-        Late after {settings.late_grace_min}m · early leave over {settings.early_leave_grace_min}m · break over by {settings.break_grace_min}m · missed clock-out {fmtMins(settings.missed_out_after_min)} after the shift. Meetings count as work. Change the rules in Settings → Attendance.
+        Late after {settings.late_grace_min}m · early leave over {settings.early_leave_grace_min}m · break over by {settings.break_grace_min}m · missed check-out {fmtMins(settings.missed_out_after_min)} after the shift. Meetings count as work. Change the rules in Settings → Attendance.
       </p>
     </>
   );
@@ -397,30 +372,11 @@ function MyWeek() {
   const selfEdit = can(me, "attendance.self_edit");
   const [wk, setWk] = useState(() => iso(weekStartOf(parseISO(todayIn(tz)))));
   const days = useMemo(() => weekDays(wk), [wk]);
-  const [rows, setRows] = useState<Row[] | null>(null);
-  const [mine, setMine] = useState<AttCorrection[]>([]);
   const [editing, setEditing] = useState<Row | null>(null);
 
-  const load = useCallback(async () => {
-    const sb = supabase();
-    const [{ data, error }, { data: corr }] = await Promise.all([
-      sb.rpc("att_range", { p_person: me.id, p_from: days[0], p_to: days[6] }),
-      sb.from("attendance_corrections").select("*").eq("person_id", me.id).neq("status", "cancelled").order("created_at", { ascending: false }).limit(15),
-    ]);
-    if (error) { toast.error("Couldn't load your attendance", { description: error.message }); return; }
-    setRows((data ?? []) as Row[]);
-    setMine((corr ?? []) as AttCorrection[]);
-  }, [me.id, days]);
-  useEffect(() => { setRows(null); load(); }, [load]);
-  // A lead's decision shows up without a refresh.
-  useEffect(() => {
-    const sb = supabase();
-    const ch = sb.channel(`att-my-corr-${me.id}`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "attendance_corrections", filter: `person_id=eq.${me.id}` }, () => load())
-      .on("postgres_changes", { event: "*", schema: "public", table: "attendance_days", filter: `person_id=eq.${me.id}` }, () => load())
-      .subscribe();
-    return () => { sb.removeChannel(ch); };
-  }, [me.id, load]);
+  const { data: range, error: loadError } = useAttRange(me.id, days[0], days[6]);
+  const rows: Row[] | null = range?.rows ?? null;
+  const mine = range?.corrections ?? [];
 
   const ev = (rows ?? []).map((r) => ({ r, ...evaluate(r.shift, r.day, r.breaks, settings, now, exempt) }));
   const totalWorked = ev.reduce((n, e) => n + e.worked, 0);
@@ -444,7 +400,7 @@ function MyWeek() {
           <Button size="sm" variant="secondary" aria-label="Next week" onClick={() => setWk(iso(addDays(parseISO(wk), 7)))}><ChevronRight size={14} /></Button>
         </>}
       >
-        {rows === null ? <Skeleton className="h-48" /> : (
+        {loadError && rows === null ? <p className="text-[13px] text-bad">Couldn&apos;t load your attendance: {loadError}</p> : rows === null ? <Skeleton className="h-48" /> : (
           <div className="overflow-x-auto">
             <div className={cn("grid min-w-[800px] border-b border-line pb-2 text-[11px] font-medium text-text-3", cols)}>
               <span>Day</span><span>Shift</span><span>Where</span><span>Status</span><span>In</span><span>Out</span><span>Break</span><span>Worked</span><span>Flags</span><span />
@@ -482,9 +438,9 @@ function MyWeek() {
           </div>
         )}
         <p className="mt-3 text-[11.5px] text-text-3">
-          {exempt ? "Clocking in is optional for your role. " : ""}
-          {selfEdit ? "Forgot to clock in or out? Click the day; your change is saved straight away."
-            : `Forgot to clock in or out? Click the day (last ${settings.correction_window_days} days) to fix it, and your lead approves it.`}
+          {exempt ? "Checking in is optional for your role. " : ""}
+          {selfEdit ? "Forgot to check in or out? Click the day; your change is saved straight away."
+            : `Forgot to check in or out? Click the day (last ${settings.correction_window_days} days) to fix it, and your lead approves it.`}
         </p>
       </Card>
 
@@ -510,7 +466,7 @@ function MyWeek() {
       {editing && (
         <DayEditor open onOpenChange={(v) => !v && setEditing(null)} mode={mode} person={me}
           date={editing.date!} tz={tz} shift={editing.shift} day={editing.day} breaks={editing.breaks}
-          pending={pendingFor(editing.date!)} onSaved={load} />
+          pending={pendingFor(editing.date!)} />
       )}
     </div>
   );

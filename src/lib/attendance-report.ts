@@ -18,7 +18,7 @@ export type DayRec = {
   schedMin: number; workedMin: number; breakMin: number; meetingMin: number;
   lateMin: number; earlyMin: number; breakOverMin: number;
   missedOut: boolean; location: "onsite" | "remote" | null;
-  /** Today, shift not over and not clocked out: shown, but not in hour totals yet. */
+  /** Today, shift not over and not checked out: shown, but not in hour totals yet. */
   inProgress: boolean;
 };
 
@@ -104,18 +104,18 @@ export type Table = { name: string; header: string[]; rows: Cell[][]; widths: nu
 
 const hrs = (m: number) => Math.round((m / 60) * 100) / 100;
 const FLAG_TEXT: Record<FlagKind, string> = {
-  late: "Late", early: "Left early", missed_out: "Missed clock-out", break_over: "Long break", unscheduled: "Not on schedule", absent: "No-show",
+  late: "Late", early: "Left early", missed_out: "Missed check-out", break_over: "Long break", unscheduled: "Not on schedule", absent: "No-show",
 };
 const STATE_TEXT: Record<AttState, string> = {
-  upcoming: "Not started", not_in: "Not clocked in", working: "Working", on_break: "On break", in_meeting: "In a meeting",
-  done: "Clocked out", absent: "No-show", off: "Not scheduled", optional: "Optional",
+  upcoming: "Not started", not_in: "Not checked in", working: "Checked in", on_break: "On break", in_meeting: "In a meeting",
+  done: "Checked out", absent: "No-show", off: "Not scheduled", optional: "Optional",
 };
 
 export function summaryTable(sums: PersonSum[], name: (id: string) => string, team: (id: string) => string): Table {
   return {
     name: "Summary",
     header: ["Person", "Team", "Scheduled days", "Days worked", "No-shows", "Scheduled hours", "Worked hours", "Difference (h)",
-      "On time %", "Late (times)", "Late (min)", "Left early (times)", "Left early (min)", "Long breaks", "Missed clock-outs",
+      "On time %", "Late (times)", "Late (min)", "Left early (times)", "Left early (min)", "Long breaks", "Missed check-outs",
       "Not on schedule", "Onsite days", "Remote days", "Days fixed later", "Corrections asked", "Approved", "Rejected"],
     widths: [20, 16, 10, 10, 9, 10, 10, 10, 9, 9, 9, 10, 10, 9, 10, 10, 9, 9, 10, 10, 9, 9],
     formats: [undefined, undefined, undefined, undefined, undefined, "0.00", "0.00", "0.00", "0%"],
@@ -132,7 +132,7 @@ export function dailyTable(days: DayRec[], name: (id: string) => string, team: (
   const t = (s: string | null | undefined) => (s ? fmtClock(s, tz) : "");
   return {
     name: "Daily",
-    header: ["Date", "Person", "Team", "Shift start", "Shift end", "Where", "Clock in", "Clock out", "Break (min)", "Meetings (min)",
+    header: ["Date", "Person", "Team", "Shift start", "Shift end", "Where", "Check in", "Check out", "Break (min)", "Meetings (min)",
       "Scheduled hours", "Worked hours", "Status", "Flags", "Late (min)", "Left early (min)", "Fixed later", "Attendance optional"],
     widths: [11, 20, 16, 10, 10, 8, 10, 10, 9, 10, 10, 10, 14, 28, 9, 10, 9, 10],
     formats: [undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, "0.00", "0.00"],
@@ -151,7 +151,7 @@ export function correctionsTable(cs: AttCorrection[], name: (id: string) => stri
   const when = (s: string | null) => (s ? `${todayIn(tz, new Date(s))} ${fmtClock(s, tz)}` : "");
   return {
     name: "Corrections",
-    header: ["Day", "Person", "Asked at", "Clock in asked", "Clock out asked", "Breaks / meetings asked", "Reason", "Status", "Decided by", "Decided at", "Note"],
+    header: ["Day", "Person", "Asked at", "Check in asked", "Check out asked", "Breaks / meetings asked", "Reason", "Status", "Decided by", "Decided at", "Note"],
     widths: [11, 20, 18, 12, 12, 22, 36, 10, 18, 18, 30],
     rows: cs.map((c) => [
       c.date, name(c.person_id), when(c.created_at), t(c.want_clock_in), t(c.want_clock_out),

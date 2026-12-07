@@ -1,10 +1,11 @@
 "use client";
-// Settings → Attendance: the tolerances that decide late, early, long break and missed clock-out.
+// Settings → Attendance: the tolerances that decide late, early, long break and missed check-out.
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useApp } from "../app-context";
 import { Button, Card, Field, Input, Switch } from "../ui";
 import { supabase } from "@/lib/supabase/client";
+import { invalidate } from "@/lib/cache";
 import { DEFAULT_ATT_SETTINGS, fmtMins, type AttSettings } from "@/lib/attendance";
 
 export function AttendanceSection() {
@@ -28,23 +29,23 @@ export function AttendanceSection() {
     const { error } = await supabase().from("attendance_settings").upsert(s);
     setSaving(false);
     if (error) toast.error("Couldn't save", { description: error.message });
-    else toast.success("Attendance rules saved");
+    else { invalidate("att:settings:", { broadcast: true }); toast.success("Attendance rules saved"); }
   }
 
   return (
     <div className="grid gap-5">
-      <Card title="Clocking in" description="Agents clock in and out on Home. Each clock-in is matched to their shift on the published schedule, which also says whether they're onsite or remote.">
+      <Card title="Checking in" description="Agents check in and out on Home. Each check-in is matched to their shift on the published schedule, which also says whether they're onsite or remote.">
         <div className="grid gap-5">
           <div className="grid grid-cols-2 gap-4">
-            {num("clock_in_early_min", "Earliest clock-in", `Minutes before the shift starts. Now: ${fmtMins(s.clock_in_early_min)} before`)}
+            {num("clock_in_early_min", "Earliest check-in", `Minutes before the shift starts. Now: ${fmtMins(s.clock_in_early_min)} before`)}
             {num("late_grace_min", "Late after", `Minutes after the start that still count as on time. Now: ${s.late_grace_min}m`)}
           </div>
           <label className="flex items-center justify-between gap-4 rounded-xl bg-surface-2 px-4 py-3">
             <span>
-              <span className="block text-[13px] font-medium">Allow clocking in without a shift</span>
-              <span className="block text-[12px] text-text-3">If on, the day is flagged &ldquo;Not on schedule&rdquo; for a lead to review. If off, the Clock in button is disabled.</span>
+              <span className="block text-[13px] font-medium">Allow checking in without a shift</span>
+              <span className="block text-[12px] text-text-3">If on, the day is flagged &ldquo;Not on schedule&rdquo; for a lead to review. If off, the Check in button is disabled.</span>
             </span>
-            <Switch checked={s.allow_unscheduled} onChange={(v) => set({ allow_unscheduled: v })} label="Allow clocking in without a shift" />
+            <Switch checked={s.allow_unscheduled} onChange={(v) => set({ allow_unscheduled: v })} label="Allow checking in without a shift" />
           </label>
         </div>
       </Card>
@@ -52,16 +53,16 @@ export function AttendanceSection() {
         <div className="grid grid-cols-3 gap-4">
           {num("break_grace_min", "Long break after", "Minutes over the shift's break allowance")}
           {num("early_leave_grace_min", "Left early after", "Minutes before the shift ends")}
-          {num("missed_out_after_min", "Missed clock-out after", `Minutes after the shift ends. Now: ${fmtMins(s.missed_out_after_min)}`)}
+          {num("missed_out_after_min", "Missed check-out after", `Minutes after the shift ends. Now: ${fmtMins(s.missed_out_after_min)}`)}
         </div>
       </Card>
-      <Card title="Corrections" description="When someone forgets to clock in or out, they open the day in Attendance and send the right times; a lead approves it.">
+      <Card title="Corrections" description="When someone forgets to check in or out, they open the day in Attendance and send the right times; a lead approves it.">
         <div className="grid gap-4">
           <div className="grid grid-cols-3 gap-4">
             {num("correction_window_days", "Can fix the last", `Days back an agent can ask for. Now: ${s.correction_window_days} days`)}
           </div>
           <p className="rounded-xl bg-surface-2 px-4 py-3 text-[12px] text-text-3">
-            Two role permissions change this per role, in Settings → Roles and positions: <span className="text-text-2">Attendance optional</span> (doesn&rsquo;t have to clock in, never flagged)
+            Two role permissions change this per role, in Settings → Roles and positions: <span className="text-text-2">Attendance optional</span> (doesn&rsquo;t have to check in, never flagged)
             and <span className="text-text-2">Fix own attendance</span> (changes their own times without approval). Leads and managers start with both.
           </p>
         </div>

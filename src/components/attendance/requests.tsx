@@ -1,6 +1,6 @@
 "use client";
 // Leads: correction requests to approve or reject, and what was decided lately.
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { format, formatDistanceToNow, parseISO } from "date-fns";
 import { toast } from "sonner";
 import { Check, X, Pencil, ArrowRight } from "lucide-react";
@@ -8,56 +8,28 @@ import { useApp } from "../app-context";
 import { Button, Empty, Modal, Segmented, Skeleton, Textarea } from "../ui";
 import { DayEditor } from "./day-editor";
 import { supabase } from "@/lib/supabase/client";
+import { attendanceChanged, useAttCorrections } from "@/lib/attendance-data";
 import { useWorkspaceData } from "@/lib/use-workspace-data";
 import { cn } from "@/lib/cn";
 import { fmtClock, fmtMins, isMeeting, segList, type WantSeg, type AttBreak, type AttCorrection, type AttDay, type AttShift } from "@/lib/attendance";
 
 type Item = AttCorrection & { shift: AttShift | null; day: AttDay | null; breaks: AttBreak[] };
 
-/** Live count of pending requests in a workspace (for the tab label). */
-export function usePendingCount(workspaceId: string, enabled: boolean) {
-  const [n, setN] = useState(0);
-  const load = useCallback(async () => {
-    const { count } = await supabase().from("attendance_corrections").select("id", { count: "exact", head: true })
-      .eq("workspace_id", workspaceId).eq("status", "pending");
-    setN(count ?? 0);
-  }, [workspaceId]);
-  useEffect(() => {
-    if (!enabled) return;
-    load();
-    const sb = supabase();
-    const ch = sb.channel(`att-corr-count-${workspaceId}`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "attendance_corrections", filter: `workspace_id=eq.${workspaceId}` }, () => load())
-      .subscribe();
-    return () => { sb.removeChannel(ch); };
-  }, [workspaceId, enabled, load]);
-  return n;
-}
+export { usePendingCount } from "@/lib/attendance-data";
 
 export function Requests() {
   const { me, workspace } = useApp();
   const { data } = useWorkspaceData(workspace.id);
   const tz = workspace.timezone;
   const [view, setView] = useState<"pending" | "decided">("pending");
-  const [items, setItems] = useState<Item[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [rejecting, setRejecting] = useState<Item | null>(null);
   const [note, setNote] = useState("");
   const [editing, setEditing] = useState<Item | null>(null);
 
-  const load = useCallback(async () => {
-    const { data: res, error } = await supabase().rpc("att_corrections", { p_ws: workspace.id, p_pending: view === "pending" });
-    if (error) { toast.error("Couldn't load requests", { description: error.message }); return; }
-    setItems((res ?? []) as Item[]);
-  }, [workspace.id, view]);
-  useEffect(() => { setItems(null); load(); }, [load]);
-  useEffect(() => {
-    const sb = supabase();
-    const ch = sb.channel(`att-corr-${workspace.id}`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "attendance_corrections", filter: `workspace_id=eq.${workspace.id}` }, () => load())
-      .subscribe();
-    return () => { sb.removeChannel(ch); };
-  }, [workspace.id, load]);
+  // Cached per tab ("waiting" / "decided"), live, refreshed after any attendance change.
+  const { data: list, error: loadError } = useAttCorrections<Item>(workspace.id, view === "pending");
+  const items = list ?? null;
 
   const people = useMemo(() => new Map((data?.people ?? []).map((p) => [p.id, p])), [data]);
 
@@ -65,9 +37,10 @@ export function Requests() {
     setBusy(it.id + (approve ? "y" : "n"));
     const { error } = await supabase().rpc("att_decide_correction", { p_id: it.id, p_approve: approve, p_note: n ?? null });
     setBusy(null);
-    if (error) { toast.error(error.message); load(); return; }
+    attendanceChanged();
+    if (error) { toast.error(error.message); return; }
     toast.success(approve ? "Approved. The day is updated" : "Rejected");
-    setRejecting(null); setNote(""); load();
+    setRejecting(null); setNote("");
   }
 
   const t = (s: string | null | undefined) => fmtClock(s, tz);
@@ -79,7 +52,7 @@ export function Requests() {
         { value: "pending", label: "Waiting" }, { value: "decided", label: "Decided (60 days)" },
       ]} />
       <div className="mt-3 grid gap-3">
-        {items === null || !data ? <Skeleton className="h-32" /> : items.length === 0 ? (
+        {loadError && items === null ? <p className="text-[13px] text-bad">Couldn&apos;t load requests: {loadError}</p> : items === null || !data ? <Skeleton className="h-32" /> : items.length === 0 ? (
           <Empty title={view === "pending" ? "No requests waiting" : "Nothing decided lately"}>
             {view === "pending" ? "When someone asks to fix their times, it shows up here." : undefined}
           </Empty>
@@ -148,7 +121,7 @@ export function Requests() {
         <DayEditor open onOpenChange={(v) => !v && setEditing(null)} mode="lead"
           person={people.get(editing.person_id) ?? { id: editing.person_id, display_name: "Someone" }}
           date={editing.date} tz={tz} shift={editing.shift} day={editing.day} breaks={editing.breaks}
-          pending={editing} onSaved={load} />
+          pending={editing} />
       )}
     </div>
   );

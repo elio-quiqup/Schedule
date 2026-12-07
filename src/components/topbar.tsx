@@ -1,5 +1,6 @@
 "use client";
-// Top bar: search on the left; notifications bell and profile menu on the right.
+// Top bar: search centred; notifications bell and profile menu on the right.
+// Three columns (equal sides) keep the search in the middle; it shrinks on narrow screens.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -31,16 +32,18 @@ export function TopBar() {
   }, []);
 
   return (
-    <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line bg-bg/80 px-6 backdrop-blur">
+    <header className="grid h-14 shrink-0 grid-cols-[1fr_minmax(120px,440px)_1fr] items-center gap-3 border-b border-line bg-bg/80 px-4 backdrop-blur sm:px-6">
+      <div aria-hidden />
       <button
         onClick={() => setSearchOpen(true)}
-        className="press flex h-9 w-full max-w-[420px] items-center gap-2 rounded-xl border border-line bg-surface px-3 text-left text-[13px] text-text-3 hover:border-line-strong"
+        aria-label="Search people, keys, shifts"
+        className="press flex h-9 w-full min-w-0 items-center gap-2 rounded-xl border border-line bg-surface px-3 text-left text-[13px] text-text-3 hover:border-line-strong"
       >
-        <Search size={14} />
-        <span className="flex-1 truncate">Search people, keys, shifts…</span>
-        <kbd className="rounded-md border border-line bg-surface-2 px-1.5 py-0.5 font-mono text-[10.5px]">Ctrl K</kbd>
+        <Search size={14} className="shrink-0" />
+        <span className="min-w-0 flex-1 truncate">Search people, keys, shifts…</span>
+        <kbd className="hidden shrink-0 rounded-md border border-line bg-surface-2 px-1.5 py-0.5 font-mono text-[10.5px] md:inline">Ctrl K</kbd>
       </button>
-      <div className="ml-auto flex items-center gap-1">
+      <div className="flex items-center justify-end gap-1">
         <NotificationBell enabled={notify.enabled} />
         <ProfileMenu notify={notify} />
       </div>

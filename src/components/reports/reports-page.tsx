@@ -10,12 +10,12 @@ import { useApp } from "../app-context";
 import { Button, Empty, Segmented, Skeleton } from "../ui";
 import { DatePicker, Select } from "../pickers";
 import { Pagination } from "../pagination";
-import { supabase } from "@/lib/supabase/client";
 import { useWorkspaceData } from "@/lib/use-workspace-data";
 import { cn } from "@/lib/cn";
 import { can } from "@/lib/types";
 import { iso, weekStartOf } from "@/lib/time";
-import { DEFAULT_ATT_SETTINGS, fmtClock, fmtMins, todayIn, type AttCorrection, type AttSettings } from "@/lib/attendance";
+import { fmtClock, fmtMins, todayIn, type AttCorrection } from "@/lib/attendance";
+import { useAttReport, useAttSettings } from "@/lib/attendance-data";
 import {
   buildDays, correctionsTable, dailyTable, download, downloadXlsx, summarize, summaryTable, toCsv,
   type DayRec, type PersonSum, type ReportRow,
@@ -45,9 +45,6 @@ export function ReportsPage() {
   const [[from, to], setRange] = useState<[string, string]>(() => rangeFor("this_month", today));
   const [team, setTeam] = useState("all");
   const [tab, setTab] = useState<Tab>("people");
-  const [rows, setRows] = useState<ReportRow[] | null>(null);
-  const [corr, setCorr] = useState<AttCorrection[]>([]);
-  const [settings, setSettings] = useState<AttSettings>(DEFAULT_ATT_SETTINGS(workspace.id));
   const [now] = useState(() => Date.now());
   const [person, setPerson] = useState<string | null>(null);
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 }>({ key: "name", dir: 1 });
@@ -57,20 +54,11 @@ export function ReportsPage() {
 
   const pick = (p: Preset) => { setPreset(p); if (p !== "custom") setRange(rangeFor(p, today)); };
 
-  const load = useCallback(async () => {
-    const sb = supabase();
-    const [rep, cs, st] = await Promise.all([
-      sb.rpc("att_report", { p_ws: workspace.id, p_from: from, p_to: to }),
-      sb.from("attendance_corrections").select("*").eq("workspace_id", workspace.id)
-        .gte("date", from).lte("date", to).neq("status", "cancelled").order("date").order("created_at"),
-      sb.from("attendance_settings").select("*").eq("workspace_id", workspace.id).maybeSingle(),
-    ]);
-    if (rep.error) { toast.error("Couldn't load the report", { description: rep.error.message }); setRows([]); return; }
-    setRows((rep.data ?? []) as ReportRow[]);
-    setCorr((cs.data ?? []) as AttCorrection[]);
-    if (st.data) setSettings(st.data as AttSettings);
-  }, [workspace.id, from, to]);
-  useEffect(() => { setRows(null); load(); }, [load]);
+  // Shared cache: the same period opened again shows at once; any attendance change refreshes it.
+  const settings = useAttSettings(workspace.id);
+  const { data: report, error: reportError, reload } = useAttReport<ReportRow, AttCorrection>(workspace.id, from, to);
+  const rows = report?.rows ?? null;
+  const corr = useMemo(() => report?.corrections ?? [], [report]);
   useEffect(() => { setPage(1); }, [from, to, team, person, tab]);
 
   const people = useMemo(() => new Map((data?.people ?? []).map((p) => [p.id, p])), [data]);
@@ -145,14 +133,14 @@ export function ReportsPage() {
     </button>
   );
   const pct = (v: number | null) => (v === null ? "–" : `${Math.round(v * 100)}%`);
-  const loading = rows === null || !data;
+  const loading = (rows === null && !reportError) || !data;
   const pc = "grid-cols-[1.5fr_1fr_0.8fr_1.1fr_0.8fr_0.8fr_0.9fr_0.9fr_0.8fr_0.8fr_0.9fr_0.7fr]";
 
   return (
     <div className="px-6 pb-12 pt-5">
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-[24px] font-semibold tracking-tight">Reports</h1>
-        <span className="text-[13px] text-text-3">Attendance from clock times and the published schedule.</span>
+        <span className="text-[13px] text-text-3">Attendance from check-in and check-out times and the published schedule.</span>
         <div className="ml-auto flex gap-2">
           <Button size="sm" onClick={exportCsv} disabled={loading}><Download size={14} /> CSV</Button>
           <Button size="sm" variant="primary" onClick={exportXlsx} loading={exporting === "xlsx"} disabled={loading}><FileSpreadsheet size={14} /> Export to Excel</Button>
@@ -181,11 +169,17 @@ export function ReportsPage() {
       </div>
       {to > today && <p className="mt-2 text-[12px] text-text-3">Counts run up to today ({format(parseISO(today), "d MMM")}); later days aren&rsquo;t included yet.</p>}
 
+      {reportError && !rows && (
+        <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-bad/30 bg-bad/10 px-4 py-3 text-[13px]">
+          <span>Couldn&rsquo;t load the report. {reportError}</span>
+          <Button size="sm" onClick={reload}>Try again</Button>
+        </div>
+      )}
       {loading ? <Skeleton className="mt-4 h-24" /> : (
         <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-5">
           <Tile label="On time" value={pct(tot.onTime)} sub={tot.measured ? `${tot.late} late of ${tot.measured} days worked` : "No days worked yet"} />
           <Tile label="Hours worked" value={`${fmtMins(tot.worked)}`} sub={`of ${fmtMins(tot.sched)} scheduled (${tot.worked - tot.sched >= 0 ? "+" : "−"}${fmtMins(Math.abs(tot.worked - tot.sched))})`} />
-          <Tile label="No-shows" value={String(tot.noShows)} sub={`${tot.missed} missed clock-out${tot.missed === 1 ? "" : "s"}`} tone={tot.noShows || tot.missed ? "warn" : undefined} />
+          <Tile label="No-shows" value={String(tot.noShows)} sub={`${tot.missed} missed check-out${tot.missed === 1 ? "" : "s"}`} tone={tot.noShows || tot.missed ? "warn" : undefined} />
           <Tile label="Onsite / remote" value={`${tot.onsite} / ${tot.remote}`} sub="Days worked, from the schedule" />
           <Tile label="Corrections" value={String(tot.asked)} sub={`${tot.approved} approved · ${tot.rejected} rejected`} />
         </div>
@@ -204,7 +198,7 @@ export function ReportsPage() {
 
       <div className="mt-3 overflow-x-auto rounded-2xl border border-line bg-surface">
         {loading ? <div className="p-4"><Skeleton className="h-40" /></div> : tab === "people" ? (
-          sortedSums.length === 0 ? <p className="p-10 text-center text-[13px] text-text-3">No one was scheduled or clocked in during this period.</p> : <>
+          sortedSums.length === 0 ? <p className="p-10 text-center text-[13px] text-text-3">No one was scheduled or checked in during this period.</p> : <>
             <div className={cn("grid min-w-[1080px] border-b border-line px-4 py-2.5 text-[11px] font-medium text-text-3", pc)}>
               {sortH("name", "Person")}{sortH("team", "Team")}{sortH("workedDays", "Days")}{sortH("hours", "Hours")}
               {sortH("diff", "+/−")}{sortH("ontime", "On time")}{sortH("late", "Late")}{sortH("early", "Left early")}
@@ -271,7 +265,7 @@ export function ReportsPage() {
                 <div key={c.id} className="grid min-w-[960px] grid-cols-[0.9fr_1.2fr_1.2fr_2fr_0.8fr_1.6fr] items-center border-b border-line px-4 py-2 text-[13px] last:border-b-0">
                   <span className="font-medium">{format(parseISO(c.date), "EEE d MMM")}</span>
                   <span className="truncate">{name(c.person_id)}</span>
-                  <span className="tabular-nums text-text-2">{c.want_clock_in ? `${fmtClock(c.want_clock_in, tz)}${c.want_clock_out ? ` – ${fmtClock(c.want_clock_out, tz)}` : " (no clock-out)"}` : "Clear the day"}</span>
+                  <span className="tabular-nums text-text-2">{c.want_clock_in ? `${fmtClock(c.want_clock_in, tz)}${c.want_clock_out ? ` – ${fmtClock(c.want_clock_out, tz)}` : " (no check-out)"}` : "Clear the day"}</span>
                   <span className="truncate text-text-2" title={c.reason}>{c.reason || "–"}</span>
                   <span><Chip bad={c.status === "rejected"} muted={c.status !== "rejected"}>{self ? "Self-fixed" : c.status === "approved" ? "Approved" : c.status === "rejected" ? "Rejected" : "Waiting"}</Chip></span>
                   <span className="truncate text-[12px] text-text-3" title={c.decision_note ?? undefined}>
@@ -285,14 +279,14 @@ export function ReportsPage() {
         )}
       </div>
       <p className="mt-2 text-[11.5px] text-text-3">
-        On time = days worked that started within {settings.late_grace_min}m of the shift. Hours count once a shift is over; a day with no clock-out counts no hours until it&rsquo;s fixed.
+        On time = days worked that started within {settings.late_grace_min}m of the shift. Hours count once a shift is over; a day with no check-out counts no hours until it&rsquo;s fixed.
         People whose attendance is optional aren&rsquo;t measured for punctuality. Fixes = corrections asked · days changed after the fact.
       </p>
     </div>
   );
 }
 
-const FLAG: Record<string, string> = { late: "Late", early: "Left early", missed_out: "No clock-out", break_over: "Long break", unscheduled: "Not on schedule", absent: "No-show" };
+const FLAG: Record<string, string> = { late: "Late", early: "Left early", missed_out: "No check-out", break_over: "Long break", unscheduled: "Not on schedule", absent: "No-show" };
 
 function Tile({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: "warn" }) {
   return (

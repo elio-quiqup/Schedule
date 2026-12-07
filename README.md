@@ -39,38 +39,44 @@ There are two orgs: **Quiqup (Test)**, seeded with the CS Beirut team for trying
 
 ## Attendance (slice 1)
 
-- **Clock card on Home**: Clock in, Start/End break and Clock out. All times are server time (`att_clock()`); nobody types a time. Each clock-in is matched to the person's shift on the **published** schedule, which also gives onsite/remote, so agents never choose. An overnight shift stays on the date it started.
-- **Rules**: no clock-in more than 2h before the shift; one clock-in per day (a second one needs a correction); clocking out ends an open break. Clocking in without a shift is allowed and flagged, unless switched off.
-- **Flags**: late, left early, long break, missed clock-out, no-show and not on schedule. Tolerances are set per workspace in Settings → Attendance rules.
+- **Check-in card on Home**: Check in, Start/End break and Check out. All times are server time (`att_clock()`); nobody types a time. Each check-in is matched to the person's shift on the **published** schedule, which also gives onsite/remote, so agents never choose. An overnight shift stays on the date it started.
+- **Rules**: no check-in more than 2h before the shift; one check-in per day (a second one needs a correction); checking out ends an open break. Checking in without a shift is allowed and flagged, unless switched off.
+- **Flags**: late, left early, long break, missed check-out, no-show and not on schedule. Tolerances are set per workspace in Settings → Attendance rules.
 - **Attendance page**: leads (`attendance.manage`) see the team for any day, with live updates, team and status filters. Everyone sees their own week against the schedule.
 - Tables: `attendance_days`, `attendance_breaks`, `attendance_events` (audit log), `attendance_settings`, `attendance_corrections` (used in slice 2). No direct writes; everything goes through the RPCs.
 
 ## Attendance (slice 2): corrections
 
-- **Fix a day**: on My attendance, click a day (or "Fix times" on the clock card) to set the real clock-in, clock-out and breaks. A time earlier than the clock-in counts as the next day. Agents can fix the last 7 days (Settings → Attendance rules → Corrections) and need a reason; the lead approves. Sending again replaces a waiting request; it can be cancelled.
+- **Fix a day**: on My attendance, click a day (or "Fix times" on the check-in card) to set the real check-in, check-out and breaks. A time earlier than the check-in counts as the next day. Agents can fix the last 7 days (Settings → Attendance rules → Corrections) and need a reason; the lead approves. Sending again replaces a waiting request; it can be cancelled.
 - **Requests** tab for leads: now vs asked for, side by side, with Approve, Reject (with a note the agent sees) or "Edit the times instead". The tab shows how many are waiting.
 - **Lead edits**: click anyone's row on the Team view to change their day directly, or clear it. A direct edit settles any waiting request.
 - **History**: every day shows who did what and when, with before → after for each change.
-- **Role permissions** (Settings → Roles and positions): `attendance.exempt` ("Attendance optional": no need to clock in, never flagged; they can hide the clock card from Home) and `attendance.self_edit` ("Fix own attendance": saved without approval, still logged). Roles with Manage attendance start with both.
+- **Role permissions** (Settings → Roles and positions): `attendance.exempt` ("Attendance optional": no need to check in, never flagged; they can hide the check-in card from Home) and `attendance.self_edit` ("Fix own attendance": saved without approval, still logged). Roles with Manage attendance start with both.
 - RPCs: `att_request_correction`, `att_cancel_correction`, `att_decide_correction`, `att_edit_day`, `att_corrections`. All changes go through `att_apply`, which checks the times (`att_check`) and logs them.
 
 ## Attendance (slice 3): reports
 
 - **Reports** page (sidebar, for roles with Manage attendance): this/last week, this/last month or a custom range (up to 3 months), filtered by team.
-- **Headline numbers**: on time %, hours worked vs scheduled, no-shows and missed clock-outs, onsite/remote days worked, corrections.
+- **Headline numbers**: on time %, hours worked vs scheduled, no-shows and missed check-outs, onsite/remote days worked, corrections.
 - **People** tab (sortable; click a person to see their days), **Days** tab (one row per person per day, with flags) and **Corrections** tab.
 - **Export**: "Export to Excel" gives one .xlsx with Summary, Daily and Corrections sheets (hours as numbers, frozen header). "CSV" exports the tab you're on.
-- **Rules**: the same rules as the Team view (`evaluate`), in `src/lib/attendance-report.ts`. Later days aren't counted. Hours count once a shift is over. A day with no clock-out counts no hours until it's fixed. People whose attendance is optional aren't measured for punctuality.
-- Data comes from `att_report(workspace, from, to)`: one row per person per day that had a shift or a clock-in.
+- **Rules**: the same rules as the Team view (`evaluate`), in `src/lib/attendance-report.ts`. Later days aren't counted. Hours count once a shift is over. A day with no check-out counts no hours until it's fixed. People whose attendance is optional aren't measured for punctuality.
+- Data comes from `att_report(workspace, from, to)`: one row per person per day that had a shift or a check-in.
 
 ## Attendance: meetings, "Your time" and team cards
 
 - **Meetings**: a pause in the day is a break or a meeting (`attendance_breaks.kind`). Meeting time counts as work: it is never taken off worked hours and never makes a break "long". Only one pause can be open at a time. `att_clock` takes `meeting_start` / `meeting_end`.
-- **Your time** (Home and My attendance): live clock, the session timer (time since clock-in, breaks and meetings included), worked / break / meeting totals, Clock in, Start/End break, Start/End meeting and Clock out each with their times, and today's activity.
-- **Adjust times**: a pop-up in three steps: pick the category (clock-in, clock-out, break, meeting), pick the event (or add a missing one), then set the right time and a reason. Leads save it straight away; agents send it to their lead. "Whole day & history" opens the full day editor.
-- **Team board**: cards grouped by team (or a list), with status tiles (working, on a break, in a meeting, not clocked in, no-show, clocked out, leave, off), search, cards per row, and "Adjust times" on every card. `att_board` now returns the schedule cell, so day off and leave show.
+- **Your time** (Home and My attendance): live clock, the session timer (time since check-in, breaks and meetings included), worked / break / meeting totals, Check in, Start/End break, Start/End meeting and Check out each with their times, and today's activity.
+- **Adjust times**: a pop-up in three steps: pick the category (check-in, check-out, break, meeting), pick the event (or add a missing one), then set the right time and a reason. Leads save it straight away; agents send it to their lead. "Whole day & history" opens the full day editor.
+- **Team board**: cards grouped by team (or a list), with status tiles (checked in, on break, in a meeting, not checked in, no-show, checked out, leave, off), search, cards per row, and "Adjust times" on every card. `att_board` now returns the schedule cell, so day off and leave show.
 
 Coming next: leave requests.
+
+## Data in the browser: shared cache
+- `src/lib/cache.ts` (no library): one entry per key, shared by every view that uses it. A cached result shows at once and refreshes in the background when it is older than its limit.
+- Keys carry what the data depends on (`ws:<workspace>`, `att:board:<workspace>:<date>`, `att:range:<person>:<from>:<to>`…), so a different workspace or date never shows old data.
+- After any attendance change (check in/out, breaks, meetings, adjustments, approvals) the app calls `attendanceChanged()`, which refreshes every `att:` key here and in the user's other tabs. Live database changes and returning to the tab do the same.
+- Attendance hooks live in `src/lib/attendance-data.ts`; workspace data in `src/lib/use-workspace-data.ts`.
 
 ## Run locally
 

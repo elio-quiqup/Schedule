@@ -1,6 +1,7 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback } from "react";
 import { supabase } from "./supabase/client";
+import { setCached, useCached } from "./cache";
 import type {
   Category, CoverageRule, KeyHolding, LeaveType, OfficeKey, Person, Position, Role, ShiftTemplate, StaffingRule, Tag, Team,
 } from "./types";
@@ -21,12 +22,19 @@ export type WorkspaceData = {
   teamShifts: { team_id: string; shift_template_id: string }[];
 };
 
-/** Loads every setting the workspace's pages need. Everything is data, nothing hardcoded. */
-export function useWorkspaceData(workspaceId: string) {
-  const [data, setData] = useState<WorkspaceData | null>(null);
-  const [error, setError] = useState<string | null>(null);
+/** Cache key for a workspace's setup. invalidate(wsKey(id)) after changing teams, people, shifts… */
+export const wsKey = (workspaceId: string) => `ws:${workspaceId}`;
 
-  const load = useCallback(async () => {
+/** Loads every setting the workspace's pages need. Everything is data, nothing hardcoded.
+ *  Shared between pages through the cache: one request, kept while you move around. */
+export function useWorkspaceData(workspaceId: string) {
+  const { data, error, reload } = useCached<WorkspaceData>(wsKey(workspaceId), () => loadWorkspace(workspaceId), 60_000);
+  const setData = useCallback((v: WorkspaceData | ((old: WorkspaceData | undefined) => WorkspaceData)) => setCached(wsKey(workspaceId), v), [workspaceId]);
+  return { data: data ?? null, error, reload, setData };
+}
+
+async function loadWorkspace(workspaceId: string): Promise<WorkspaceData> {
+  {
     const sb = supabase();
     const [teams, categories, templates, tags, keys, leaveTypes, people, roles, positions] = await Promise.all([
       sb.from("teams").select("*").eq("workspace_id", workspaceId).order("sort"),
@@ -40,7 +48,7 @@ export function useWorkspaceData(workspaceId: string) {
       sb.from("positions").select("*").order("sort"),
     ]);
     const first = [teams, categories, templates, tags, keys, leaveTypes, people, roles, positions].find((r) => r.error);
-    if (first?.error) { setError(first.error.message); return; }
+    if (first?.error) throw new Error(first.error.message);
     const teamIds = (teams.data ?? []).map((t: { id: string }) => t.id);
     const keyIds = (keys.data ?? []).map((k: { id: string }) => k.id);
     const [staffing, coverage, teamShifts, holdings] = await Promise.all([
@@ -49,8 +57,7 @@ export function useWorkspaceData(workspaceId: string) {
       sb.from("team_shifts").select("*").in("team_id", teamIds.length ? teamIds : ["00000000-0000-0000-0000-000000000000"]),
       sb.from("key_holdings").select("*").is("until", null).in("key_id", keyIds.length ? keyIds : ["00000000-0000-0000-0000-000000000000"]),
     ]);
-    setError(null);
-    setData({
+    return {
       teams: teams.data ?? [],
       categories: categories.data ?? [],
       templates: templates.data ?? [],
@@ -64,9 +71,6 @@ export function useWorkspaceData(workspaceId: string) {
       staffing: staffing.data ?? [],
       coverage: coverage.data ?? [],
       teamShifts: teamShifts.data ?? [],
-    });
-  }, [workspaceId]);
-
-  useEffect(() => { load(); }, [load]);
-  return { data, error, reload: load, setData };
+    };
+  }
 }

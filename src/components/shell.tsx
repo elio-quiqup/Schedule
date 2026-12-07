@@ -12,20 +12,37 @@ import { TopBar } from "./topbar";
 import { cn } from "@/lib/cn";
 import { can, type Me, type Workspace } from "@/lib/types";
 
-const NAV = [
-  { href: "/home", label: "Home", icon: Home },
-  { href: "/schedule", label: "Schedule", icon: CalendarDays },
-  { href: "/preferences", label: "Preferences", icon: Sparkles },
-  { href: "/attendance", label: "Attendance", icon: Clock },
-  { href: "/keys", label: "Keys", icon: KeyRound },
-  { href: "/people", label: "People", icon: Users },
-  { href: "/reports", label: "Reports", icon: BarChart3 },
+// Sidebar groups. A group with no page this person can see is hidden.
+const NAV_GROUPS: { label?: string; items: { href: string; label: string; icon: typeof Home }[] }[] = [
+  { items: [{ href: "/home", label: "Home", icon: Home }] },
+  { label: "Work", items: [
+    { href: "/schedule", label: "Schedule", icon: CalendarDays },
+    { href: "/preferences", label: "Preferences", icon: Sparkles },
+    { href: "/attendance", label: "Attendance", icon: Clock },
+  ] },
+  { label: "Team", items: [
+    { href: "/people", label: "People", icon: Users },
+    { href: "/keys", label: "Keys", icon: KeyRound },
+  ] },
+  { label: "Insights", items: [{ href: "/reports", label: "Reports", icon: BarChart3 }] },
 ];
 // Pages only some roles see.
 const NAV_PERM: Record<string, string> = { "/people": "people.manage", "/reports": "attendance.manage" };
 const SOON = [
   { label: "Leave", icon: Plane, phase: "Next" },
 ];
+
+// A thin line between groups, with the group name when the sidebar is open.
+function GroupHead({ label, collapsed }: { label: string; collapsed: boolean }) {
+  return collapsed
+    ? <div className="mx-2.5 my-2 border-t border-line" aria-hidden />
+    : (
+      <div className="mt-3 flex items-center gap-2 px-2.5 pb-1 pt-2">
+        <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-text-3">{label}</span>
+        <span className="h-px flex-1 bg-line" aria-hidden />
+      </div>
+    );
+}
 
 export function Shell({ me, workspaces, children }: { me: Me; workspaces: Workspace[]; children: React.ReactNode }) {
   const path = usePathname();
@@ -80,8 +97,13 @@ export function Shell({ me, workspaces, children }: { me: Me; workspaces: Worksp
           </div>
 
 
-          <nav className="flex flex-1 flex-col gap-0.5 px-3">
-            {NAV.filter((n) => !NAV_PERM[n.href] || can(me, NAV_PERM[n.href])).map(({ href, label, icon: Icon }) => {
+          <nav className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-3 pb-1">
+            {NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((n) => !NAV_PERM[n.href] || can(me, NAV_PERM[n.href])) }))
+              .filter((g) => g.items.length > 0)
+              .map((g, gi) => (
+              <div key={g.label ?? "main"} role="group" aria-label={g.label} className="flex flex-col gap-0.5">
+                {gi > 0 && <GroupHead label={g.label!} collapsed={collapsed} />}
+                {g.items.map(({ href, label, icon: Icon }) => {
               const active = path.startsWith(href);
               return (
                 <Link
@@ -98,8 +120,11 @@ export function Shell({ me, workspaces, children }: { me: Me; workspaces: Worksp
                   {!collapsed && label}
                 </Link>
               );
-            })}
-            {!collapsed && <div className="mb-1 mt-4 px-2.5 text-[11px] font-medium text-text-3">Coming next</div>}
+                })}
+              </div>
+            ))}
+            <div role="group" aria-label="Coming next" className="flex flex-col gap-0.5">
+            <GroupHead label="Coming next" collapsed={collapsed} />
             {SOON.map(({ label, icon: Icon, phase }) => (
               <div
                 key={label}
@@ -115,7 +140,9 @@ export function Shell({ me, workspaces, children }: { me: Me; workspaces: Worksp
                 )}
               </div>
             ))}
+            </div>
             <div className="flex-1" />
+            {["org.manage", "settings.manage"].some((p) => can(me, p)) && <div className="mx-2.5 my-1 border-t border-line" aria-hidden />}
             {["org.manage", "settings.manage"].some((p) => can(me, p)) && <Link
               href="/settings"
               title={collapsed ? "Settings" : undefined}

@@ -1,16 +1,18 @@
 "use client";
-// Fix one day's times: clock-in, clock-out and breaks, plus the day's history.
+// Fix one day's times: check-in, check-out and breaks, plus the day's history.
 //   mode "request": an agent asks a lead (reason required)
 //   mode "self":    someone whose role can fix their own day saves straight away
 //   mode "lead":    a lead edits anyone's day directly
-// Times are typed in the workspace's time zone. A time earlier than the clock-in
+// Times are typed in the workspace's time zone. A time earlier than the check-in
 // is taken as the next day (overnight shifts).
 import { useEffect, useMemo, useState } from "react";
 import { format, parseISO } from "date-fns";
 import { toast } from "sonner";
 import { Plus, Trash2, History, CalendarClock, Coffee, Users } from "lucide-react";
-import { Button, Field, Input, Sheet, Textarea } from "../ui";
+import { Button, Field, Sheet, Textarea } from "../ui";
+import { TimeInput } from "../pickers";
 import { supabase } from "@/lib/supabase/client";
+import { attendanceChanged } from "@/lib/attendance-data";
 import { cn } from "@/lib/cn";
 import {
   fmtClock, fmtMins, hhmmIn, isMeeting, segList, zonedIso,
@@ -35,7 +37,7 @@ export function DayEditor({
   const [busy, setBusy] = useState<string | null>(null);
   const [openedAt] = useState(() => Date.now()); // "now" for the worked-so-far figure
 
-  // Start from the pending request if there is one, otherwise from what was clocked.
+  // Start from the pending request if there is one, otherwise from what was recorded.
   useEffect(() => {
     if (!open) return;
     if (pending) {
@@ -49,7 +51,7 @@ export function DayEditor({
     }
   }, [open, pending, day, breaks, tz]);
 
-  // Wall-clock → instants. Anything earlier than the clock-in falls on the next day.
+  // Wall-clock → instants. Anything earlier than the check-in falls on the next day.
   const at = (t: string) => (t ? zonedIso(date, t, tz, inT && t < inT ? 1 : 0) : null);
   const nextDay = (t: string) => !!t && !!inT && t < inT;
   const wanted = useMemo(() => ({
@@ -63,7 +65,7 @@ export function DayEditor({
   const segMin = (meeting: boolean) => wanted.p_breaks.filter((b) => isMeeting(b) === meeting)
     .reduce((n, b) => n + (b.end && b.start ? (Date.parse(b.end) - Date.parse(b.start)) / 60_000 : 0), 0);
   const breakMin = segMin(false), meetMin = segMin(true);
-  // Still working (no clock-out): count up to now.
+  // Still working (no check-out): count up to now.
   const workedMin = wanted.p_in ? ((wanted.p_out ? Date.parse(wanted.p_out) : openedAt) - Date.parse(wanted.p_in)) / 60_000 - breakMin : null;
 
   async function save() {
@@ -74,6 +76,7 @@ export function DayEditor({
       : await sb.rpc("att_request_correction", { p_date: date, ...wanted, p_reason: reason });
     setBusy(null);
     if (res.error) { toast.error(res.error.message); return; }
+    attendanceChanged();
     const applied = mode === "lead" || (res.data as { applied?: boolean } | null)?.applied;
     toast.success(applied ? "Times saved" : "Sent to your lead", { description: applied ? undefined : "You'll see the answer on this page." });
     onOpenChange(false); onSaved?.();
@@ -84,6 +87,7 @@ export function DayEditor({
     const { error } = await supabase().rpc("att_cancel_correction", { p_id: pending.id });
     setBusy(null);
     if (error) { toast.error(error.message); return; }
+    attendanceChanged();
     toast.success("Request cancelled");
     onOpenChange(false); onSaved?.();
   }
@@ -116,11 +120,11 @@ export function DayEditor({
         )}
 
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Clock in">
-            <Input type="time" value={inT} onChange={(e) => setIn(e.target.value)} aria-label="Clock-in time" />
+          <Field label="Check in">
+            <TimeInput size="md" allowEmpty value={inT} onChange={setIn} ariaLabel="Check-in time" />
           </Field>
-          <Field label="Clock out" hint={nextDay(outT) ? "Next day" : !outT && inT ? "Leave empty if still working" : undefined}>
-            <Input type="time" value={outT} disabled={!inT} onChange={(e) => setOut(e.target.value)} aria-label="Clock-out time" />
+          <Field label="Check out" hint={nextDay(outT) ? "Next day" : !outT && inT ? "Leave empty if still working" : undefined}>
+            <TimeInput size="md" allowEmpty value={outT} disabled={!inT} onChange={setOut} ariaLabel="Check-out time" />
           </Field>
         </div>
         {shift && !inT && (
@@ -150,9 +154,9 @@ export function DayEditor({
                       b.k === "meeting" ? "bg-sky-500/15 text-sky-500" : "bg-accent/12 text-accent")}>
                     {b.k === "meeting" ? <><Users size={12} /> Meeting</> : <><Coffee size={12} /> Break</>}
                   </button>
-                  <Input type="time" value={b.s} aria-label={`Break ${i + 1} start`} onChange={(e) => setBrks(brks.map((x, j) => j === i ? { ...x, s: e.target.value } : x))} />
+                  <TimeInput size="md" value={b.s} ariaLabel={`${b.k === "meeting" ? "Meeting" : "Break"} ${i + 1} start`} onChange={(v) => setBrks(brks.map((x, j) => j === i ? { ...x, s: v } : x))} />
                   <span className="text-text-3">–</span>
-                  <Input type="time" value={b.e} aria-label={`Break ${i + 1} end`} onChange={(e) => setBrks(brks.map((x, j) => j === i ? { ...x, e: e.target.value } : x))} />
+                  <TimeInput size="md" allowEmpty value={b.e} ariaLabel={`${b.k === "meeting" ? "Meeting" : "Break"} ${i + 1} end`} onChange={(v) => setBrks(brks.map((x, j) => j === i ? { ...x, e: v } : x))} />
                   <Button size="sm" variant="ghost" aria-label={`Remove break ${i + 1}`} onClick={() => setBrks(brks.filter((_, j) => j !== i))}><Trash2 size={14} /></Button>
                 </div>
               ))}
@@ -168,12 +172,12 @@ export function DayEditor({
 
         <Field label={mode === "lead" ? "Note (optional)" : mode === "request" ? "Reason" : "Reason (optional)"}>
           <Textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={2}
-            placeholder={mode === "lead" ? "Why you changed it" : "e.g. Forgot to clock out, phone died"} />
+            placeholder={mode === "lead" ? "Why you changed it" : "e.g. Forgot to check out, phone died"} />
         </Field>
 
         {mode === "lead" && day?.clock_in && (
           <button className="press w-fit text-[12px] text-bad hover:underline" onClick={() => { setIn(""); setOut(""); setBrks([]); }}>
-            Clear this day (no clock-in)
+            Clear this day (no check-in)
           </button>
         )}
 
@@ -219,12 +223,12 @@ export function DayHistory({ dayId, tz }: { dayId: string; tz: string }) {
   const label = (e: Ev) => {
     const by = who(e);
     switch (e.action) {
-      case "clock_in": return "Clocked in";
-      case "clock_out": return "Clocked out";
+      case "clock_in": return "Checked in";
+      case "clock_out": return "Checked out";
       case "break_start": return "Started a break";
-      case "break_end": return (e.detail as { auto?: boolean } | null)?.auto ? "Break ended at clock-out" : "Ended the break";
+      case "break_end": return (e.detail as { auto?: boolean } | null)?.auto ? "Break ended at check-out" : "Ended the break";
       case "meeting_start": return "Started a meeting";
-      case "meeting_end": return (e.detail as { auto?: boolean } | null)?.auto ? "Meeting ended at clock-out" : "Ended the meeting";
+      case "meeting_end": return (e.detail as { auto?: boolean } | null)?.auto ? "Meeting ended at check-out" : "Ended the meeting";
       case "correction_requested": return "Asked for a correction";
       case "correction_approved": return `Correction approved${by ? ` by ${by}` : ""}`;
       case "correction_rejected": return `Correction rejected${by ? ` by ${by}` : ""}`;

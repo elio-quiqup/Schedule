@@ -1,6 +1,6 @@
 "use client";
 // Adjust one event of a day, in three steps:
-//   1. the category: clock-in, clock-out, break or meeting
+//   1. the category: check-in, check-out, break or meeting
 //   2. the event: which break or meeting (or a missing one to add)
 //   3. the right time(s) and a reason
 // The rest of the day stays as it is. Same modes as the day editor:
@@ -10,8 +10,10 @@ import { format, parseISO } from "date-fns";
 import { toast } from "sonner";
 import { LogIn, LogOut, Coffee, Users, Plus, Check, ChevronLeft, X } from "lucide-react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { Button, Field, Input, Textarea } from "../ui";
+import { Button, Field, Textarea } from "../ui";
+import { TimeInput } from "../pickers";
 import { supabase } from "@/lib/supabase/client";
+import { attendanceChanged } from "@/lib/attendance-data";
 import { cn } from "@/lib/cn";
 import {
   fmtClock, fmtMins, hhmmIn, zonedIso,
@@ -21,8 +23,8 @@ import type { EditorMode } from "./day-editor";
 
 type Cat = "in" | "out" | SegKind;
 const CATS: { key: Cat; label: string; icon: React.ReactNode }[] = [
-  { key: "in", label: "Clock-in", icon: <LogIn size={16} /> },
-  { key: "out", label: "Clock-out", icon: <LogOut size={16} /> },
+  { key: "in", label: "Check-in", icon: <LogIn size={16} /> },
+  { key: "out", label: "Check-out", icon: <LogOut size={16} /> },
   { key: "break", label: "Break", icon: <Coffee size={16} /> },
   { key: "meeting", label: "Meeting", icon: <Users size={16} /> },
 ];
@@ -70,7 +72,7 @@ export function AdjustDialog({
     else { setS(hhmmIn(base.segs[i].start, tz)); setE(hhmmIn(base.segs[i].end, tz)); }
   }
 
-  // Build the whole day with this one change. Times before the clock-in fall on the next day.
+  // Build the whole day with this one change. Times before the check-in fall on the next day.
   const inHH = cat === "in" ? s : hhmmIn(base.in, tz);
   const at = (hh: string) => (hh ? zonedIso(date, hh, tz, inHH && hh < inHH ? 1 : 0) : null);
   function wanted() {
@@ -105,6 +107,7 @@ export function AdjustDialog({
       : await sb.rpc("att_request_correction", { p_date: date, ...w, p_reason: reason });
     setBusy(false);
     if (res.error) { toast.error(res.error.message); return; }
+    attendanceChanged();
     const applied = mode === "lead" || (res.data as { applied?: boolean } | null)?.applied;
     toast.success(applied ? "Time adjusted" : "Sent to your lead", { description: applied ? undefined : "You'll see the answer on Attendance." });
     onOpenChange(false); onSaved?.();
@@ -157,7 +160,7 @@ export function AdjustDialog({
             </div>
 
             {noClockIn && (
-              <p className="rounded-xl bg-warn/10 px-3 py-2 text-[12px] text-warn">There&apos;s no clock-in for this day yet. Adjust the clock-in first.</p>
+              <p className="rounded-xl bg-warn/10 px-3 py-2 text-[12px] text-warn">There&apos;s no check-in for this day yet. Adjust the check-in first.</p>
             )}
 
             {/* 2. Which event */}
@@ -190,26 +193,26 @@ export function AdjustDialog({
                 <Step n={isSeg ? 3 : 2} label={remove ? "Remove it" : "The right time"} />
                 {!remove && (isSeg ? (
                   <div className="grid grid-cols-2 gap-3">
-                    <Field label="Start"><Input type="time" value={s} onChange={(ev) => setS(ev.target.value)} aria-label={`${kindWord} start`} /></Field>
+                    <Field label="Start"><TimeInput size="md" value={s} onChange={setS} ariaLabel={`${kindWord} start`} /></Field>
                     <Field label="End" hint={!e && !base.out ? "Leave empty if it's still going" : undefined}>
-                      <Input type="time" value={e} onChange={(ev) => setE(ev.target.value)} aria-label={`${kindWord} end`} />
+                      <TimeInput size="md" allowEmpty value={e} onChange={setE} ariaLabel={`${kindWord} end`} />
                     </Field>
                   </div>
                 ) : (
-                  <Field label={cat === "in" ? "Clock-in time" : "Clock-out time"}
+                  <Field label={cat === "in" ? "Check-in time" : "Check-out time"}
                     hint={(cat === "in" ? base.in : base.out) ? `Recorded: ${t(cat === "in" ? base.in : base.out)}` : "Not recorded"}>
-                    <Input type="time" value={s} onChange={(ev) => setS(ev.target.value)} aria-label={cat === "in" ? "Clock-in time" : "Clock-out time"} />
+                    <TimeInput size="md" value={s} onChange={setS} ariaLabel={cat === "in" ? "Check-in time" : "Check-out time"} />
                   </Field>
                 ))}
                 {((isSeg && typeof target === "number") || (cat === "out" && base.out) || (cat === "in" && base.in && mode === "lead")) && (
                   <label className="flex w-fit items-center gap-2 text-[12.5px] text-text-2">
                     <input type="checkbox" checked={remove} onChange={(ev) => setRemove(ev.target.checked)} className="accent-[var(--bad)]" />
-                    {cat === "in" ? "Clear the whole day (no clock-in)" : cat === "out" ? "Remove the clock-out (still working)" : `Remove this ${kindWord}`}
+                    {cat === "in" ? "Clear the whole day (no check-in)" : cat === "out" ? "Remove the check-out (still working)" : `Remove this ${kindWord}`}
                   </label>
                 )}
                 <Field label="Reason">
                   <Textarea value={reason} onChange={(ev) => setReason(ev.target.value)} rows={2}
-                    placeholder={mode === "lead" ? "e.g. Forgot to end the break; confirmed on Slack" : "e.g. Forgot to clock out, my laptop died"} />
+                    placeholder={mode === "lead" ? "e.g. Forgot to end the break; confirmed on Slack" : "e.g. Forgot to check out, my laptop died"} />
                 </Field>
                 {mode === "request" && <p className="-mt-1 text-[11.5px] text-text-3">Your lead approves the change.</p>}
               </div>

@@ -45,8 +45,8 @@ export type AttCorrection = {
 
 export type AttState = "upcoming" | "not_in" | "working" | "on_break" | "in_meeting" | "done" | "absent" | "off" | "optional";
 export const STATE_LABEL: Record<AttState, string> = {
-  upcoming: "Not started", not_in: "Not clocked in", working: "Working", on_break: "On break", in_meeting: "In a meeting",
-  done: "Clocked out", absent: "No-show", off: "Not scheduled", optional: "Optional",
+  upcoming: "Not started", not_in: "Not checked in", working: "Checked in", on_break: "On break", in_meeting: "In a meeting",
+  done: "Checked out", absent: "No-show", off: "Not scheduled", optional: "Optional",
 };
 export const STATE_TONE: Record<AttState, string> = {
   upcoming: "bg-surface-3 text-text-2", not_in: "bg-warn/15 text-warn", working: "bg-ok/15 text-ok",
@@ -57,7 +57,7 @@ export const STATE_TONE: Record<AttState, string> = {
 export type FlagKind = "late" | "early" | "missed_out" | "break_over" | "unscheduled" | "absent";
 export type Flag = { kind: FlagKind; text: string; minutes?: number };
 export const FLAG_LABEL: Record<FlagKind, string> = {
-  late: "Late", early: "Left early", missed_out: "Missed clock-out", break_over: "Long break",
+  late: "Late", early: "Left early", missed_out: "Missed check-out", break_over: "Long break",
   unscheduled: "Not on schedule", absent: "No-show",
 };
 
@@ -73,7 +73,7 @@ function segMinutes(breaks: AttBreak[], now: number, meeting: boolean): number {
 export function breakMinutes(breaks: AttBreak[], now: number): number { return segMinutes(breaks, now, false); }
 export function meetingMinutes(breaks: AttBreak[], now: number): number { return segMinutes(breaks, now, true); }
 
-/** Minutes worked = time clocked in minus breaks (meetings stay in). */
+/** Minutes worked = time checked in minus breaks (meetings stay in). */
 export function workedMinutes(day: AttDay | null, breaks: AttBreak[], now: number): number {
   if (!day?.clock_in) return 0;
   const end = day.clock_out ? t(day.clock_out) : now;
@@ -86,7 +86,7 @@ export function scheduledMinutes(shift: AttShift | null): number {
 }
 
 /** Where someone is right now, and what needs attention, given the rules.
- *  exempt: their role doesn't have to clock in, so nothing is flagged. */
+ *  exempt: their role doesn't have to check in, so nothing is flagged. */
 export function evaluate(
   shift: AttShift | null, day: AttDay | null, breaks: AttBreak[], s: AttSettings, nowMs: number, exempt = false,
 ): { state: AttState; flags: Flag[]; worked: number; breakUsed: number; meetingUsed: number } {
@@ -112,7 +112,7 @@ export function evaluate(
       const early = minsBetween(t(day.clock_out), t(shift.end));
       if (early > s.early_leave_grace_min) flags.push({ kind: "early", minutes: early, text: `Left ${fmtMins(early)} early` });
     } else if (nowMs > t(shift.end) + s.missed_out_after_min * MIN) {
-      flags.push({ kind: "missed_out", text: "Missed clock-out" });
+      flags.push({ kind: "missed_out", text: "Missed check-out" });
     }
     const over = breakUsed - (shift.break_minutes ?? 0);
     if (over > s.break_grace_min) flags.push({ kind: "break_over", minutes: over, text: `Break ${fmtMins(over)} over` });

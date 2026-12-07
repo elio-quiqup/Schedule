@@ -1,10 +1,10 @@
 "use client";
-// "Your time": the clock card on Home and My attendance.
-//   - a live clock and the session timer (time since clock-in, breaks and meetings included)
-//   - Clock in/out, Start/End break and Start/End meeting, each showing its times
+// "Your time": the check-in card on Home and My attendance.
+//   - a live clock and the session timer (time since check-in, breaks and meetings included)
+//   - Check in/out, Start/End break and Start/End meeting, each showing its times
 //   - today's activity, and "Request adjustment" to fix a time
 // Times come from the server; the shift (and onsite/remote) from the published schedule.
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
   LogIn, LogOut, Coffee, Users, Square, Home as HomeIcon, Building2, AlertTriangle, CalendarX, EyeOff, Eye,
@@ -15,6 +15,7 @@ import { Button, Skeleton } from "../ui";
 import { AdjustDialog } from "./adjust-dialog";
 import { DayEditor } from "./day-editor";
 import { supabase } from "@/lib/supabase/client";
+import { attendanceChanged, useAttToday } from "@/lib/attendance-data";
 import { cn } from "@/lib/cn";
 import { can } from "@/lib/types";
 import {
@@ -24,7 +25,7 @@ import {
 
 type Action = "in" | "out" | "break_start" | "break_end" | "meeting_start" | "meeting_end";
 const DONE: Record<Action, string> = {
-  in: "Clocked in", out: "Clocked out", break_start: "Break started", break_end: "Back from break",
+  in: "Checked in", out: "Checked out", break_start: "Break started", break_end: "Back from break",
   meeting_start: "Meeting started", meeting_end: "Meeting ended",
 };
 
@@ -36,19 +37,17 @@ export function ClockCard({ home = false }: { home?: boolean }) {
   const [hidden, setHidden] = useState<boolean | null>(exempt ? null : false);
   const [adjusting, setAdjusting] = useState(false);
   const [fullDay, setFullDay] = useState(false);
-  const [st, setSt] = useState<AttToday | null>(null);
+  // Shared, cached and live: the same day shows on Home and My attendance, and refreshes after
+  // any change here, in another tab, or by a lead.
+  const { data: st, error: loadError, reload } = useAttToday(me.id);
   const [busy, setBusy] = useState<Action | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [skew, setSkew] = useState(0); // server time − device time, so timers use the server clock
-
-  const load = useCallback(async () => {
-    const { data, error } = await supabase().rpc("att_today");
-    if (error) { toast.error("Couldn't load your attendance", { description: error.message }); return; }
-    const today = data as AttToday | null;
-    setSt(today);
-    if (today?.now) setSkew(new Date(today.now).getTime() - Date.now());
-  }, []);
-  useEffect(() => { load(); }, [load]);
+  // Timers are computed from the server's start times, never counted up in the page, so they
+  // are right after a refresh, a tab switch or a sleeping laptop.
+  useEffect(() => {
+    if (st?.now) setSkew(new Date(st.now).getTime() - Date.now()); // eslint-disable-line react-hooks/set-state-in-effect
+  }, [st?.now]);
   useEffect(() => {
     if (!exempt) return;
     supabase().from("user_settings").select("hide_clock_card").eq("person_id", me.id).maybeSingle()
@@ -58,29 +57,32 @@ export function ClockCard({ home = false }: { home?: boolean }) {
     setHidden(v);
     const { error } = await supabase().from("user_settings").upsert({ person_id: me.id, hide_clock_card: v, updated_at: new Date().toISOString() });
     if (error) { toast.error("Couldn't save", { description: error.message }); setHidden(!v); return; }
-    toast.success(v ? "Hidden from Home" : "Shown on Home", { description: v ? "You can still clock in from Attendance → My attendance." : undefined });
+    toast.success(v ? "Hidden from Home" : "Shown on Home", { description: v ? "You can still check in from Attendance → My attendance." : undefined });
   }
-  useEffect(() => { const id = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(id); }, []);
-  // Changes made elsewhere (another tab, a lead's correction) refresh the card.
   useEffect(() => {
-    const sb = supabase();
-    const ch = sb.channel(`att-me-${me.id}`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "attendance_days", filter: `person_id=eq.${me.id}` }, () => load())
-      .subscribe();
-    return () => { sb.removeChannel(ch); };
-  }, [me.id, load]);
+    const tick = () => setNow(Date.now());
+    const id = setInterval(tick, 1000);
+    document.addEventListener("visibilitychange", tick); // catch up at once when the tab is shown again
+    return () => { clearInterval(id); document.removeEventListener("visibilitychange", tick); };
+  }, []);
 
   async function act(action: Action) {
     setBusy(action);
     const { error } = await supabase().rpc("att_clock", { p_action: action });
     setBusy(null);
-    if (error) { toast.error(error.message); load(); return; }
+    attendanceChanged(); // this card, My week, the team board, other tabs
+    if (error) { toast.error(error.message); return; }
     toast.success(DONE[action]);
-    load();
   }
 
   if (home && exempt && hidden !== false) return null;
-  if (!st) return <div className="rounded-2xl border border-line bg-surface p-5"><Skeleton className="h-40" /></div>;
+  if (st === undefined && loadError) return (
+    <div className="rounded-2xl border border-line bg-surface p-5 text-[13px] text-text-2">
+      Couldn&apos;t load your attendance. <button className="text-accent hover:underline" onClick={reload}>Try again</button>
+    </div>
+  );
+  if (st === undefined) return <div className="rounded-2xl border border-line bg-surface p-5"><Skeleton className="h-40" /></div>;
+  if (!st) return null;
 
   const tz = st.timezone || workspace.timezone;
   const s = st.settings ?? DEFAULT_ATT_SETTINGS(workspace.id);
@@ -98,13 +100,22 @@ export function ClockCard({ home = false }: { home?: boolean }) {
   const tooEarly = !st.day?.clock_in && !!shift && nowMs < new Date(shift.start).getTime() - s.clock_in_early_min * 60_000;
   const sessionMs = st.day?.clock_in ? (st.day.clock_out ? Date.parse(st.day.clock_out) : nowMs) - Date.parse(st.day.clock_in) : 0;
   const clock = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", second: "2-digit", hour12: true, timeZone: tz }).format(new Date(nowMs));
+  const openMs = open ? Math.max(0, nowMs - Date.parse(open.started_at)) : 0;
+  const breakLeft = Math.round(allowance - ev.breakUsed);
+  const breakOver = onBreak && allowance > 0 && ev.breakUsed > allowance + s.break_grace_min;
+  // What the timer card says it is doing.
+  const status = !st.day?.clock_in ? { label: "Not checked in", tone: "bg-surface-3 text-text-3", live: false }
+    : st.day.clock_out ? { label: "Checked out", tone: "bg-surface-3 text-text-2", live: false }
+    : onBreak ? { label: "On break", tone: STATE_TONE.on_break, live: true }
+    : inMeeting ? { label: "In a meeting", tone: STATE_TONE.in_meeting, live: true }
+    : { label: "Checked in", tone: STATE_TONE.working, live: true };
   const brks = breaks.filter((b) => !isMeeting(b));
   const meets = breaks.filter(isMeeting);
-  const heading = !st.day?.clock_in ? (exempt ? "Clocking in is optional" : "Not clocked in")
-    : st.day.clock_out ? "Clocked out" : onBreak ? "On a break" : inMeeting ? "In a meeting" : "Working";
+  const heading = !st.day?.clock_in ? (exempt ? "Checking in is optional" : "Not checked in")
+    : st.day.clock_out ? "Checked out" : onBreak ? "On break" : inMeeting ? "In a meeting" : "Checked in";
   const sub = !st.day?.clock_in
-    ? shift ? (tooEarly ? `Clock-in opens at ${fmtClock(new Date(new Date(shift.start).getTime() - s.clock_in_early_min * 60_000).toISOString(), tz)}.` : `Your shift starts at ${fmtClock(shift.start, tz)}.`)
-      : s.allow_unscheduled ? "No shift on the published schedule today. You can still clock in." : "No shift on the published schedule today."
+    ? shift ? (tooEarly ? `Check-in opens at ${fmtClock(new Date(new Date(shift.start).getTime() - s.clock_in_early_min * 60_000).toISOString(), tz)}.` : `Your shift starts at ${fmtClock(shift.start, tz)}.`)
+      : s.allow_unscheduled ? "No shift on the published schedule today. You can still check in." : "No shift on the published schedule today."
     : st.day.clock_out ? `From ${fmtClock(st.day.clock_in, tz)} to ${fmtClock(st.day.clock_out, tz)}.`
     : open ? `Since ${fmtClock(open.started_at, tz)} (${fmtMins((nowMs - Date.parse(open.started_at)) / 60_000)}).`
     : `Since ${fmtClock(st.day.clock_in, tz)}.`;
@@ -153,16 +164,36 @@ export function ClockCard({ home = false }: { home?: boolean }) {
             </div>
           </div>
 
-          <div className="rounded-xl border border-line bg-surface-2 px-4 py-3">
-            <div className="flex items-center gap-2 text-[11.5px] font-medium text-text-2">
-              Today&apos;s session time
-              <span className={cn("ml-auto flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10.5px]",
-                clockedIn ? "bg-ok/15 text-ok" : "bg-surface-3 text-text-3")}>
-                {clockedIn ? <><Circle size={7} className="fill-current" /> Running</> : <><Square size={8} /> Stopped</>}
-              </span>
+          {/* Side by side only when this column is wide enough; stacked otherwise. */}
+          <div className="@container">
+          <div className={cn("grid gap-2", open && "@[30rem]:grid-cols-2")}>
+            <div className="rounded-xl border border-line bg-surface-2 px-4 py-3">
+              <div className="flex items-center gap-2 whitespace-nowrap text-[11.5px] font-medium text-text-2">
+                Today&apos;s session
+                <span className={cn("ml-auto flex items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[10.5px] font-medium", status.tone)}>
+                  <Circle size={7} className={cn(status.live && "fill-current")} /> {status.label}
+                </span>
+              </div>
+              <div className={cn("mt-1 font-semibold leading-none tabular-nums tracking-tight", open ? "text-[32px]" : "text-[40px]")}>{hms(sessionMs)}</div>
+              <div className="mt-2 text-[11px] text-text-3">From check-in to now, breaks and meetings included.</div>
             </div>
-            <div className="mt-1 text-[40px] font-semibold leading-none tabular-nums tracking-tight">{hms(sessionMs)}</div>
-            <div className="mt-2 text-[11px] text-text-3">From clock-in to now, breaks and meetings included.</div>
+            {open && (
+              <div className={cn("rounded-xl border px-4 py-3", onBreak ? "border-accent/40 bg-accent/[0.07]" : "border-sky-500/40 bg-sky-500/[0.07]")}
+                role="timer" aria-label={onBreak ? "Break timer" : "Meeting timer"}>
+                <div className={cn("flex items-center gap-1.5 text-[11.5px] font-medium", onBreak ? "text-accent" : "text-sky-500")}>
+                  {onBreak ? <Coffee size={13} /> : <Users size={13} />}
+                  {onBreak ? "On break" : "In a meeting"}
+                  <span className="ml-auto whitespace-nowrap font-normal text-text-3">since {fmtClock(open.started_at, tz)}</span>
+                </div>
+                <div className="mt-1 text-[32px] font-semibold leading-none tabular-nums tracking-tight">{hms(openMs)}</div>
+                <div className={cn("mt-2 text-[11px]", breakOver ? "text-warn" : "text-text-3")}>
+                  {onBreak
+                    ? allowance ? (breakLeft >= 0 ? `${fmtMins(breakLeft)} of today's ${fmtMins(allowance)} break left` : `${fmtMins(-breakLeft)} over today's ${fmtMins(allowance)} break`) : "Not counted as work"
+                    : "Counts as work"}
+                </div>
+              </div>
+            )}
+          </div>
           </div>
 
           <div className="grid grid-cols-3 gap-2">
@@ -174,7 +205,7 @@ export function ClockCard({ home = false }: { home?: boolean }) {
 
           {exempt && !st.day?.clock_in && (
             <p className="text-[12px] text-text-3">
-              Clocking in is optional for your role.{" "}
+              Checking in is optional for your role.{" "}
               <button className="press inline-flex items-center gap-1 text-accent hover:underline" onClick={() => setHide(!hidden)}>
                 {home || !hidden ? <><EyeOff size={12} /> Hide from Home</> : <><Eye size={12} /> Show on Home</>}
               </button>
@@ -183,14 +214,14 @@ export function ClockCard({ home = false }: { home?: boolean }) {
         </div>
 
         {/* Right: the actions, each with its times */}
-        <div className="grid content-start gap-2.5">
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-2.5">
           <ActionRow
-            icon={<LogIn size={15} />} label="Clock in"
+            icon={<LogIn size={15} />} label="Check in"
             times={st.day?.clock_in ? fmtClock(st.day.clock_in, tz) : null}
             button={!st.day?.clock_in && (
               <Button variant="primary" loading={busy === "in"} disabled={!canClockIn || tooEarly} onClick={() => act("in")}
-                title={tooEarly ? `You can clock in from ${fmtMins(s.clock_in_early_min)} before your shift` : undefined}>
-                <LogIn size={14} /> Clock in
+                title={tooEarly ? `You can check in from ${fmtMins(s.clock_in_early_min)} before your shift` : undefined}>
+                <LogIn size={14} /> Check in
               </Button>
             )}
           />
@@ -209,10 +240,10 @@ export function ClockCard({ home = false }: { home?: boolean }) {
               : <Button loading={busy === "meeting_start"} disabled={onBreak} title={onBreak ? "End the break first" : undefined} onClick={() => act("meeting_start")}><Users size={14} /> Start meeting</Button>)}
           />
           <ActionRow
-            icon={<LogOut size={15} />} label="Clock out"
+            icon={<LogOut size={15} />} label="Check out"
             times={st.day?.clock_out ? fmtClock(st.day.clock_out, tz) : shift && clockedIn ? `Shift ends ${fmtClock(shift.end, tz)}` : null}
             button={clockedIn && (
-              <Button variant={open ? "secondary" : "primary"} loading={busy === "out"} onClick={() => act("out")}><LogOut size={14} /> Clock out</Button>
+              <Button variant={open ? "secondary" : "primary"} loading={busy === "out"} onClick={() => act("out")}><LogOut size={14} /> Check out</Button>
             )}
           />
           <div className="mt-1 flex flex-wrap items-center gap-2 rounded-xl border border-dashed border-line px-3 py-2.5">
@@ -229,11 +260,11 @@ export function ClockCard({ home = false }: { home?: boolean }) {
 
       {adjusting && st.date && (
         <AdjustDialog open onOpenChange={setAdjusting} mode={selfEdit ? "self" : "request"} person={me}
-          date={st.date} tz={tz} shift={shift} day={st.day} breaks={breaks} onSaved={load} onFullDay={() => setFullDay(true)} />
+          date={st.date} tz={tz} shift={shift} day={st.day} breaks={breaks} onSaved={attendanceChanged} onFullDay={() => setFullDay(true)} />
       )}
       {fullDay && st.date && (
         <DayEditor open onOpenChange={setFullDay} mode={selfEdit ? "self" : "request"} person={me}
-          date={st.date} tz={tz} shift={shift} day={st.day} breaks={breaks} onSaved={load} />
+          date={st.date} tz={tz} shift={shift} day={st.day} breaks={breaks} onSaved={attendanceChanged} />
       )}
     </section>
   );
@@ -268,7 +299,7 @@ function ActionRow({ icon, label, times, button, tone }: {
 function Activity({ st, breaks, tz }: { st: AttToday; breaks: AttBreak[]; tz: string }) {
   type Item = { at: string; label: string; detail?: string; tone: string };
   const items: Item[] = [];
-  if (st.day?.clock_in) items.push({ at: st.day.clock_in, label: "Clocked in", tone: "bg-ok" });
+  if (st.day?.clock_in) items.push({ at: st.day.clock_in, label: "Checked in", tone: "bg-ok" });
   for (const b of breaks) {
     const m = isMeeting(b);
     items.push({
@@ -276,7 +307,7 @@ function Activity({ st, breaks, tz }: { st: AttToday; breaks: AttBreak[]; tz: st
       detail: `${fmtClock(b.started_at, tz)} – ${b.ended_at ? fmtClock(b.ended_at, tz) : "now"}${b.ended_at ? ` · ${fmtMins((Date.parse(b.ended_at) - Date.parse(b.started_at)) / 60_000)}` : ""}`,
     });
   }
-  if (st.day?.clock_out) items.push({ at: st.day.clock_out, label: "Clocked out", tone: "bg-text-3" });
+  if (st.day?.clock_out) items.push({ at: st.day.clock_out, label: "Checked out", tone: "bg-text-3" });
   items.sort((a, b) => a.at.localeCompare(b.at));
   return (
     <div className="border-t border-line px-5 py-4">
@@ -285,7 +316,7 @@ function Activity({ st, breaks, tz }: { st: AttToday; breaks: AttBreak[]; tz: st
         <span className="text-[11.5px] text-text-3">{items.length} event{items.length === 1 ? "" : "s"}</span>
       </div>
       {items.length === 0 ? (
-        <p className="py-3 text-center text-[12.5px] text-text-3">Your clock-ins, breaks and meetings will show here.</p>
+        <p className="py-3 text-center text-[12.5px] text-text-3">Your check-ins, breaks and meetings will show here.</p>
       ) : (
         <ol className="grid gap-1.5">
           {items.map((it, i) => (
