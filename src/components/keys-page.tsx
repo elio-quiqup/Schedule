@@ -138,7 +138,7 @@ export function KeysPage() {
         <div className="mt-6"><Empty title="No keys yet">Create keys in Settings → Keys, then people can claim them here.</Empty></div>
       ) : (
         <div className="mt-6 grid gap-3 md:grid-cols-2">
-          {keys.map((k, i) => {
+          {keys.map((k) => {
             const holding = holderOf(k.id);
             const holder = holding ? person(holding.person_id) : undefined;
             const mine = holding?.person_id === me.id;
@@ -150,7 +150,7 @@ export function KeysPage() {
             return (
               <CM.Root key={k.id}>
                 <CM.Trigger asChild>
-                  <section className="anim-rise rounded-2xl border border-line bg-surface p-4" style={{ animationDelay: `${i * 40}ms` }}>
+                  <section className="rounded-2xl border border-line bg-surface p-4">
                     <div className="flex items-start gap-3">
                       <span className="grid size-10 place-items-center rounded-xl" style={{ background: alpha(k.color, 0.18) }}>
                         <KeyRound size={18} style={{ color: k.color }} />

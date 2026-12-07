@@ -129,6 +129,8 @@ function TeamDay() {
     .map((g) => ({ ...g, items: shown.filter((e) => (e.p!.team_id ?? "") === g.id) }))
     .filter((g) => g.items.length > 0);
   const isToday = date === todayIn(tz);
+  // Until the board has loaded, show placeholders rather than counts of zero.
+  const loadingBoard = rows === null || !data;
   const pendingFor = (pid: string) => pending.find((c) => c.person_id === pid) ?? null;
 
   const tiles: { key: Tile; label: string; icon: React.ReactNode; tone?: string }[] = [
@@ -185,7 +187,9 @@ function TeamDay() {
           <button key={t.key} onClick={() => setFilter(t.key)} aria-pressed={filter === t.key}
             className={cn("press rounded-xl border px-3 py-2.5 text-left transition-colors",
               filter === t.key ? "border-accent/60 bg-accent/10" : "border-line bg-surface hover:border-line-strong")}>
-            <div className="text-[22px] font-semibold leading-tight tabular-nums">{t.key === "all" ? evaluated.length : counts.get(t.key) ?? 0}</div>
+            {loadingBoard
+              ? <Skeleton className="h-[27.5px] w-8" />
+              : <div className="text-[22px] font-semibold leading-tight tabular-nums">{t.key === "all" ? evaluated.length : counts.get(t.key) ?? 0}</div>}
             <div className={cn("mt-0.5 flex items-center gap-1 text-[11.5px] text-text-2", t.tone)}>{t.icon}{t.label}</div>
           </button>
         ))}
@@ -204,7 +208,7 @@ function TeamDay() {
         </div>
       )}
       <div className="mt-3 flex items-center text-[11.5px] text-text-3">
-        <span>{shown.length} of {evaluated.length} people</span>
+        <span>{loadingBoard ? "Loading people…" : `${shown.length} of ${evaluated.length} people`}</span>
         <span className="ml-auto">Times in {tz}</span>
       </div>
 

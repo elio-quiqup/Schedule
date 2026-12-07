@@ -119,7 +119,7 @@ export function AdjustDialog({
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="anim-overlay fixed inset-0 z-40 bg-black/45 backdrop-blur-[2px]" />
+        <Dialog.Overlay className="anim-overlay fixed inset-0 z-40 bg-black/50" />
         <Dialog.Content className="anim-pop fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100vh-32px)] w-[480px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-2xl border border-line bg-surface shadow-2xl outline-none">
           <div className="flex items-start gap-3 px-5 pb-2 pt-4">
             <div className="min-w-0 flex-1">

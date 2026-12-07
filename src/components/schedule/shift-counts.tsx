@@ -107,7 +107,7 @@ export function ShiftCounts({
   );
 
   return (
-    <section className="anim-rise mt-6 overflow-hidden rounded-2xl border border-line bg-surface">
+    <section className="mt-6 overflow-hidden rounded-2xl border border-line bg-surface">
       <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3">
         <h2 className="text-[15px] font-semibold">Shift counts</h2>
         <span className="text-[12px] text-text-3">How many people are on each shift, per day</span>

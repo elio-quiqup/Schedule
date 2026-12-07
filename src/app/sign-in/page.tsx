@@ -19,10 +19,10 @@ async function SignIn({ searchParams }: { searchParams: SP }) {
   const personas = process.env.ENABLE_TEST_PERSONAS === "true";
   return (
     <main className="grid min-h-screen place-items-center px-6">
-      <div className="anim-rise w-full max-w-[360px]">
+      <div className="w-full max-w-[360px]">
         <Logo />
-        <h1 className="mt-10 text-[28px] font-semibold tracking-tight">Welcome back.</h1>
-        <p className="mt-1.5 text-[14px] text-text-2">Sign in with your company Google account.</p>
+        <h1 className="mt-10 text-[28px] font-semibold tracking-tight">Shifts, keys and attendance for Quiqup CS</h1>
+        <p className="mt-1.5 text-[14px] text-text-2">Sign in with your Quiqup Google account.</p>
         {error && (
           <p role="alert" className="anim-shake mt-5 rounded-xl border border-bad/30 bg-bad/10 px-3.5 py-2.5 text-[13px] text-bad">
             {error}

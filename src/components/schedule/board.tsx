@@ -650,7 +650,7 @@ export function ScheduleBoard() {
               className="mt-4 select-none overflow-hidden rounded-2xl border border-line bg-surface outline-none"
             >
               {/* Day headers */}
-              <div className="sticky top-0 z-20 grid grid-cols-[220px_repeat(7,minmax(120px,1fr))_96px] border-b border-line bg-surface/95 backdrop-blur">
+              <div className="sticky top-0 z-20 grid grid-cols-[220px_repeat(7,minmax(120px,1fr))_96px] border-b border-line bg-surface">
                 <div className="flex items-end px-4 py-3 text-[12px] text-text-3">{rows.length} people</div>
                 {days.map((d) => {
                   const st = staffingFor(d, cells, rows, effData ?? data, teamIdsInView);

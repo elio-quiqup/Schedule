@@ -72,7 +72,7 @@ export function SettingsPage() {
         </p>
       </aside>
 
-      <div key={tab} className="anim-rise min-w-0 flex-1">
+      <div key={tab} className="min-w-0 flex-1">
         {!data ? (
           <div className="grid gap-3"><Skeleton className="h-10 w-64" /><Skeleton className="h-64" /></div>
         ) : (

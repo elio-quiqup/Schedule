@@ -203,7 +203,7 @@ export function Shell({ me, workspaces, children }: { me: Me; workspaces: Worksp
           )}
           <TopBar />
           <main className="relative min-h-0 flex-1 overflow-auto">
-            <div key={path} className="anim-rise">
+            <div key={path}>
               {children}
             </div>
           </main>

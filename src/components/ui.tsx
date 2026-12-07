@@ -162,7 +162,7 @@ export function Sheet({
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="anim-overlay fixed inset-0 z-40 bg-black/45 backdrop-blur-[2px]" />
+        <Dialog.Overlay className="anim-overlay fixed inset-0 z-40 bg-black/50" />
         <Dialog.Content
           style={{ width }}
           className="anim-sheet fixed inset-y-2 right-2 z-50 flex max-w-[calc(100vw-16px)] flex-col rounded-2xl border border-line bg-surface shadow-2xl outline-none"
@@ -192,7 +192,7 @@ export function Modal({
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="anim-overlay fixed inset-0 z-40 bg-black/45 backdrop-blur-[2px]" />
+        <Dialog.Overlay className="anim-overlay fixed inset-0 z-40 bg-black/50" />
         <Dialog.Content className="anim-pop fixed left-1/2 top-1/2 z-50 w-[440px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-line bg-surface p-5 shadow-2xl outline-none [transform-origin:center]">
           <Dialog.Title className="text-[16px] font-semibold">{title}</Dialog.Title>
           {description && <Dialog.Description className="mt-1 text-[13px] text-text-2">{description}</Dialog.Description>}

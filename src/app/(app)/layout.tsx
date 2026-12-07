@@ -28,7 +28,7 @@ async function Gate({ children }: { children: React.ReactNode }) {
   if (!person) {
     return (
       <main className="grid min-h-screen place-items-center px-6">
-        <div className="anim-rise max-w-sm text-center">
+        <div className="max-w-sm text-center">
           <h1 className="text-xl font-semibold">You&apos;re signed in, but not on a team yet</h1>
           <p className="mt-2 text-sm text-text-2">
             Ask your team lead to add {auth.user.email} in People. Then sign in again.

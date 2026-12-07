@@ -121,7 +121,7 @@ export function ClockCard({ home = false }: { home?: boolean }) {
     : `Since ${fmtClock(st.day.clock_in, tz)}.`;
 
   return (
-    <section className="anim-rise overflow-hidden rounded-2xl border border-line bg-surface">
+    <section className="overflow-hidden rounded-2xl border border-line bg-surface">
       {/* Header: title, shift, live clock */}
       <div className="flex flex-wrap items-start gap-3 border-b border-line px-5 py-4">
         <div className="min-w-0 flex-1">

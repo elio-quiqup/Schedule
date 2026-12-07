@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { format, parseISO } from "date-fns";
-import { CalendarDays, KeyRound, Home as HomeIcon, Globe, ArrowRight } from "lucide-react";
+import { CalendarDays, KeyRound, Home as HomeIcon, Globe, ArrowRight, Building2 } from "lucide-react";
 import { useApp } from "./app-context";
 import { ClockCard } from "./attendance/clock-card";
 import { Card, Skeleton } from "./ui";
@@ -19,6 +19,7 @@ export function HomePage() {
   const { me, workspace } = useApp();
   const { data } = useWorkspaceData(workspace.id);
   const [mine, setMine] = useState<Map<string, Pub> | null>(null);
+  const [published, setPublished] = useState(false);
   const days = weekDays(iso(weekStartOf(new Date())));
   const today = iso(new Date());
 
@@ -26,30 +27,51 @@ export function HomePage() {
     (async () => {
       const sb = supabase();
       const { data: w } = await sb.from("schedule_weeks").select("id, version").eq("workspace_id", workspace.id).eq("week_start", days[0]).maybeSingle();
-      if (!w || !w.version) { setMine(new Map()); return; }
+      if (!w || !w.version) { setPublished(false); setMine(new Map()); return; }
+      setPublished(true);
       const { data: rows } = await sb.from("published_assignments").select("*").eq("week_id", w.id).eq("person_id", me.id);
       setMine(new Map((rows ?? []).map((r: { date: string; data: unknown }) => [r.date, r.data as Pub])));
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workspace.id, me.id]);
 
-  const hour = new Date().getHours();
-  const greet = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
   const templates = new Map((data?.templates ?? []).map((t) => [t.id, t]));
+  // Headline: what today is for this person, from the published schedule.
+  const todayA = mine?.get(today);
+  const todayLeave = todayA?.leave_type_id ? data?.leaveTypes.find((l) => l.id === todayA.leave_type_id) : undefined;
+  const todayKey = todayA?.key_id ? data?.keys.find((k) => k.id === todayA.key_id) : undefined;
+  const headline = mine === null || !data ? null
+    : !published ? "This week isn’t published yet"
+    : !todayA ? "Nothing on the schedule for you today"
+    : todayA.kind === "shift" ? `On shift ${describe(todayA, templates)}`
+    : todayA.kind === "off" ? "Day off today"
+    : todayA.kind === "sick" ? "Off sick today"
+    : todayA.kind === "pending_leave" ? "Leave pending today"
+    : `${todayLeave?.name ?? "Leave"} today`;
   const myKeys = (data?.holdings ?? []).filter((h) => h.person_id === me.id).map((h) => data?.keys.find((k) => k.id === h.key_id)).filter(Boolean);
 
   return (
     <div className="px-6 pb-12 pt-8">
-      <p className="text-[13px] text-text-3">{format(new Date(), "EEEE d MMMM")}</p>
-      <h1 className="mt-1 text-[28px] font-semibold tracking-tight">{greet}, {me.display_name}.</h1>
+      <p className="text-[13px] text-text-3">{format(new Date(), "EEEE d MMMM")} · {me.display_name}</p>
+      {headline === null ? <Skeleton className="mt-2 h-8 w-72" /> : (
+        <h1 className="mt-1 text-[28px] font-semibold tracking-tight">{headline}</h1>
+      )}
+      {todayA?.kind === "shift" && (
+        <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-text-2">
+          <span className="flex items-center gap-1.5">{todayA.location === "remote" ? <><HomeIcon size={13} /> Remote</> : <><Building2 size={13} /> Onsite</>}</span>
+          {todayKey && <span className="flex items-center gap-1.5"><KeyRound size={13} style={{ color: todayKey.color }} /> {todayKey.name} key for this shift</span>}
+          {todayA.public_note && <span className="flex items-center gap-1.5"><Globe size={13} /> {todayA.public_note}</span>}
+        </p>
+      )}
 
       <div className="mt-6 empty:hidden"><ClockCard home /></div>
 
       <Card className="mt-4" title="Your week" description="From the published schedule" actions={<Link href="/schedule" className="flex items-center gap-1 text-[12px] font-medium text-accent">Open schedule <ArrowRight size={13} /></Link>}>
         {mine === null || !data ? (
           <Skeleton className="h-24" />
-        ) : mine.size === 0 ? (
-          <p className="flex items-center gap-2 text-[13px] text-text-2"><CalendarDays size={15} /> This week isn&apos;t published yet.</p>
+        ) : !published || mine.size === 0 ? (
+          <p className="flex items-center gap-2 text-[13px] text-text-2"><CalendarDays size={15} />
+            {published ? "You have nothing on the published schedule this week." : "This week isn’t published yet."}</p>
         ) : (
           <div className="grid grid-cols-7 gap-2">
             {days.map((d) => {

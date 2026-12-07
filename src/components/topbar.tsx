@@ -32,7 +32,7 @@ export function TopBar() {
   }, []);
 
   return (
-    <header className="grid h-14 shrink-0 grid-cols-[1fr_minmax(120px,440px)_1fr] items-center gap-3 border-b border-line bg-bg/80 px-4 backdrop-blur sm:px-6">
+    <header className="grid h-14 shrink-0 grid-cols-[1fr_minmax(120px,440px)_1fr] items-center gap-3 border-b border-line bg-bg px-4 sm:px-6">
       <div aria-hidden />
       <button
         onClick={() => setSearchOpen(true)}
@@ -209,7 +209,7 @@ function SearchPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (v
   return (
     <Dialog.Root open={open} onOpenChange={(o) => { onOpenChange(o); if (!o) setQ(""); }}>
       <Dialog.Portal>
-        <Dialog.Overlay className="anim-overlay fixed inset-0 z-40 bg-black/45 backdrop-blur-[2px]" />
+        <Dialog.Overlay className="anim-overlay fixed inset-0 z-40 bg-black/50" />
         <Dialog.Content
           aria-describedby={undefined}
           className="anim-pop fixed left-1/2 top-[12vh] z-50 w-[560px] max-w-[calc(100vw-32px)] -translate-x-1/2 overflow-hidden rounded-2xl border border-line bg-surface shadow-2xl outline-none"

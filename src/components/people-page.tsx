@@ -99,7 +99,7 @@ export function PeoplePage() {
             <CM.Trigger asChild disabled={!manage}>
               <button
                 onClick={() => manage && setEdit({ ...p })}
-                className={cn("anim-rise grid w-full grid-cols-[2fr_1fr_1.2fr_1fr_1.6fr] items-center border-b border-line px-4 py-2.5 text-left text-[13px] last:border-b-0 hover:bg-surface-2/50", !p.active && "opacity-50")}
+                className={cn("grid w-full grid-cols-[2fr_1fr_1.2fr_1fr_1.6fr] items-center border-b border-line px-4 py-2.5 text-left text-[13px] last:border-b-0 hover:bg-surface-2/50", !p.active && "opacity-50")}
                 style={{ animationDelay: `${Math.min(i, 12) * 18}ms` }}
               >
                 <span className="flex items-center gap-2.5">

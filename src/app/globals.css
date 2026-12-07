@@ -91,13 +91,13 @@ body { font-family: var(--font-sans); font-feature-settings: "ss01", "cv11"; -we
 }
 
 /* ─── Motion (short, ease-out, purposeful) ─── */
-@keyframes pop-in { from { opacity: 0; transform: scale(0.96); filter: blur(2px); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes pop-in { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: none; } }
 @keyframes pop-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: scale(0.97); } }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes fade-out { from { opacity: 1; } to { opacity: 0; } }
-@keyframes sheet-in { from { transform: translateX(16px); opacity: 0; filter: blur(4px); } to { transform: none; opacity: 1; filter: none; } }
+@keyframes sheet-in { from { transform: translateX(16px); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes sheet-out { from { transform: none; opacity: 1; } to { transform: translateX(16px); opacity: 0; } }
-@keyframes rise { from { opacity: 0; transform: translateY(6px); filter: blur(4px); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes rise { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @keyframes shake { 0%,100% { transform: none; } 20% { transform: translateX(-3px); } 40% { transform: translateX(3px); } 60% { transform: translateX(-2px); } 80% { transform: translateX(2px); } }
 @keyframes pulse-ring { 0% { box-shadow: 0 0 0 0 var(--ring); } 100% { box-shadow: 0 0 0 6px transparent; } }
 
@@ -108,7 +108,7 @@ body { font-family: var(--font-sans); font-feature-settings: "ss01", "cv11"; -we
 .anim-overlay[data-state="closed"] { animation: fade-out 150ms ease-in; }
 .anim-sheet[data-state="open"] { animation: sheet-in 260ms var(--ease-out); }
 .anim-sheet[data-state="closed"] { animation: sheet-out 160ms ease-in; }
-.anim-rise { animation: rise 320ms var(--ease-out) both; }
+.anim-rise { animation: rise 200ms var(--ease-out) both; } /* only for things that appear after an action */
 .anim-shake { animation: shake 300ms var(--ease-out); }
 
 .press { transition: transform 140ms var(--ease-out), background-color 150ms ease, border-color 150ms ease, color 150ms ease, opacity 150ms ease; }
@@ -130,5 +130,5 @@ body { font-family: var(--font-sans); font-feature-settings: "ss01", "cv11"; -we
 .menu-label { padding: 6px 10px 4px; font-size: 11px; color: var(--text-3); font-weight: 500; letter-spacing: 0.02em; }
 .menu-panel {
   min-width: 220px; padding: 4px; border-radius: 12px; background: var(--surface-2);
-  box-shadow: var(--shadow-pop); z-index: 60; backdrop-filter: blur(16px);
+  box-shadow: var(--shadow-pop); z-index: 60;
 }
