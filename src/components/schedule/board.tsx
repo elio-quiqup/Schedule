@@ -9,7 +9,7 @@ import { toast } from "sonner";
 import {
   ChevronLeft, ChevronRight, Copy, Redo2, Undo2, Search, KeyRound, Home, Building2, Tag as TagIcon, CalendarOff,
   Plane, Thermometer, Hourglass, Eraser, ClipboardPaste, Pencil, StickyNote, AlertTriangle, Check, Clock3, MousePointer2,
-  ChevronDown, Send, Users, CalendarDays, LayoutList, Sparkles, SlidersHorizontal,
+  ChevronDown, Send, Users, CalendarDays, LayoutList, Grid2x2Plus, SlidersHorizontal,
 } from "lucide-react";
 import { useApp } from "@/components/app-context";
 import { Button, Modal, Skeleton } from "@/components/ui";
@@ -552,7 +552,7 @@ export function ScheduleBoard() {
                 <Button size="sm" variant="ghost" onClick={undo} disabled={!undoStack.length} aria-label="Undo" title="Undo (Ctrl+Z)"><Undo2 size={15} /></Button>
                 <Button size="sm" variant="ghost" onClick={redo} disabled={!redoStack.length} aria-label="Redo" title="Redo (Ctrl+Shift+Z)"><Redo2 size={15} /></Button>
                 <Button size="sm" onClick={() => setCopyOpen(true)}><Copy size={14} /> Copy last week</Button>
-                <Button size="sm" onClick={openSmartAssign}><Sparkles size={14} /> Smart assign</Button>
+                <Button size="sm" onClick={openSmartAssign}><Grid2x2Plus size={14} /> Smart assign</Button>
               </>
             )}
             {canPublish && (
@@ -925,7 +925,7 @@ export function ScheduleBoard() {
             <>
               <Button variant="ghost" onClick={() => setSmart(null)}>Cancel</Button>
               <Button variant="primary" loading={smart?.loading} disabled={!smart?.plan} onClick={runSmartAssign}>
-                <Sparkles size={14} /> {smart?.plan ? `Fill ${smart.plan.changes.length} cells` : "Fill cells"}
+                <Grid2x2Plus size={14} /> {smart?.plan ? `Fill ${smart.plan.changes.length} cells` : "Fill cells"}
               </Button>
             </>
           }

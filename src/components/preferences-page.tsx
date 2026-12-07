@@ -5,7 +5,7 @@ import * as CM from "@radix-ui/react-context-menu";
 import { addDays, format, formatDistanceToNowStrict, parseISO } from "date-fns";
 import { toast } from "sonner";
 import {
-  ChevronLeft, ChevronRight, Check, Clock3, Lock, Sparkles, StickyNote, Trophy, Pencil, Eraser, CalendarDays, History, Info,
+  ChevronLeft, ChevronRight, Check, Clock3, Lock, Grid2x2Plus, StickyNote, Trophy, Pencil, Eraser, CalendarDays, History, Info,
 } from "lucide-react";
 import { useApp } from "./app-context";
 import { Button, Card, Empty, Field, Segmented, Sheet, Skeleton, Textarea } from "./ui";
@@ -292,7 +292,7 @@ function TeamView({ data, settings }: { data: WorkspaceData; settings: PrefSetti
         </span>
         <span className="text-[12px] text-text-3">{submitted} of {rows.length} submitted</span>
         <Link href="/schedule" className="ml-auto">
-          <Button size="sm" variant="primary"><Sparkles size={14} /> Smart assign in schedule</Button>
+          <Button size="sm" variant="primary"><Grid2x2Plus size={14} /> Smart assign in schedule</Button>
         </Link>
       </div>
 
