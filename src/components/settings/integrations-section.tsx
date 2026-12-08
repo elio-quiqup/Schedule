@@ -5,6 +5,7 @@
 // Credentials are sent once to the server, tested there, and stored encrypted; this page only ever
 // sees "Saved ••••1234".
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import {
@@ -22,14 +23,23 @@ import {
   PROVIDERS, TONE_CLASS, ago, callIntegrations, type AgentMatch, type IntegrationRow, type Provider,
 } from "@/lib/integrations";
 
-// Each platform's tile. A platform without an entry gets its first letter.
-const ICONS: Record<string, { icon: LucideIcon; tile: string }> = {
-  maqsam: { icon: Phone, tile: "bg-[#14b8a6]/15 text-[#2dd4bf]" },
-  freshchat: { icon: MessagesSquare, tile: "bg-[#3b82f6]/15 text-[#60a5fa]" },
+// Each platform's tile: its logo (public/integrations/<id>.png, square, transparent) on white,
+// or this icon if the logo is missing or fails to load. A platform without an entry gets its first letter.
+const ICONS: Record<string, { logo?: string; icon: LucideIcon; tile: string }> = {
+  maqsam: { logo: "/integrations/maqsam.png", icon: Phone, tile: "bg-[#14b8a6]/15 text-[#2dd4bf]" },
+  freshchat: { logo: "/integrations/freshchat.png", icon: MessagesSquare, tile: "bg-[#3b82f6]/15 text-[#60a5fa]" },
 };
 
 function ProviderIcon({ provider, size = 44 }: { provider: Provider; size?: number }) {
   const i = ICONS[provider.id];
+  const [broken, setBroken] = useState(false);
+  if (i?.logo && !broken) {
+    return (
+      <span className="grid shrink-0 place-items-center rounded-xl bg-white ring-1 ring-black/5" style={{ width: size, height: size }}>
+        <Image src={i.logo} alt={`${provider.name} logo`} width={Math.round(size * 0.66)} height={Math.round(size * 0.66)} onError={() => setBroken(true)} />
+      </span>
+    );
+  }
   const Icon = i?.icon;
   return (
     <span className={cn("grid shrink-0 place-items-center rounded-xl", i?.tile ?? "bg-surface-3 text-text-2")} style={{ width: size, height: size }} aria-hidden>
