@@ -1,10 +1,10 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import * as Dropdown from "@radix-ui/react-dropdown-menu";
 import {
-  CalendarDays, Home, KeyRound, Users, Settings, Clock, Plane, ListOrdered, ChevronsUpDown, Check, PanelLeft, BarChart3, ClipboardList,
+  CalendarDays, Home, KeyRound, Users, Settings, Clock, Plane, ListOrdered, ChevronsUpDown, Check, PanelLeft, BarChart3, ClipboardList, X,
 } from "lucide-react";
 import { AppContext } from "./app-context";
 import { Logo, LogoMark } from "./logo";
@@ -45,10 +45,32 @@ function GroupHead({ label, collapsed }: { label: string; collapsed: boolean }) 
     );
 }
 
+// Phones and small tablets: the sidebar becomes a slide-in menu opened from the top bar.
+const NARROW = "(max-width: 767px)";
+function useNarrow() {
+  return useSyncExternalStore(
+    (cb) => { const m = window.matchMedia(NARROW); m.addEventListener("change", cb); return () => m.removeEventListener("change", cb); },
+    () => window.matchMedia(NARROW).matches,
+    () => false,
+  );
+}
+
 export function Shell({ me, workspaces, children }: { me: Me; workspaces: Workspace[]; children: React.ReactNode }) {
   const path = usePathname();
   const [wsId, setWsId] = useState<string>(me.workspace_id ?? workspaces[0]?.id);
   const [collapsed, setCollapsed] = useState(false);
+  const narrow = useNarrow();
+  const [menuOpen, setMenuOpen] = useState(false);
+  // On a phone the menu always shows labels, and closes once a page is picked.
+  const mini = collapsed && !narrow;
+  const [menuPath, setMenuPath] = useState(path);
+  if (menuPath !== path) { setMenuPath(path); setMenuOpen(false); }
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setMenuOpen(false); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [menuOpen]);
 
   useEffect(() => {
     const saved = localStorage.getItem("ws");
@@ -72,14 +94,21 @@ export function Shell({ me, workspaces, children }: { me: Me; workspaces: Worksp
   return (
     <AppContext.Provider value={ctx}>
       <div className="flex h-screen overflow-hidden">
+        {narrow && menuOpen && (
+          <div className="fixed inset-0 z-40 bg-black/50" aria-hidden onClick={() => setMenuOpen(false)} />
+        )}
         <aside
+          id="app-menu"
+          inert={narrow && !menuOpen}
           className={cn(
-            "flex shrink-0 flex-col border-r border-line bg-surface transition-[width] duration-300 [transition-timing-function:var(--ease-out)]",
-            collapsed ? "w-[64px]" : "w-[232px]",
+            "flex shrink-0 flex-col border-r border-line bg-surface duration-300 [transition-timing-function:var(--ease-out)]",
+            "max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-50 max-md:w-[264px] max-md:transition-transform",
+            menuOpen ? "max-md:translate-x-0" : "max-md:-translate-x-full",
+            "md:transition-[width]", mini ? "md:w-[64px]" : "md:w-[232px]",
           )}
         >
-          <div className={cn("flex h-14 items-center px-4", collapsed ? "justify-center" : "justify-between")}>
-            {collapsed ? (
+          <div className={cn("flex h-14 items-center px-4", mini ? "justify-center" : "justify-between")}>
+            {mini ? (
               <button aria-label="Expand sidebar" onClick={() => setNav(false)} className="press grid size-9 place-items-center rounded-lg hover:bg-surface-2">
                 <LogoMark />
               </button>
@@ -87,11 +116,11 @@ export function Shell({ me, workspaces, children }: { me: Me; workspaces: Worksp
               <>
                 <Logo />
                 <button
-                  aria-label="Collapse sidebar"
-                  onClick={() => setNav(true)}
+                  aria-label={narrow ? "Close menu" : "Collapse sidebar"}
+                  onClick={() => (narrow ? setMenuOpen(false) : setNav(true))}
                   className="press grid size-7 place-items-center rounded-lg text-text-3 hover:bg-surface-2 hover:text-text"
                 >
-                  <PanelLeft size={16} />
+                  {narrow ? <X size={16} /> : <PanelLeft size={16} />}
                 </button>
               </>
             )}
@@ -103,37 +132,37 @@ export function Shell({ me, workspaces, children }: { me: Me; workspaces: Worksp
               .filter((g) => g.items.length > 0)
               .map((g, gi) => (
               <div key={g.label ?? "main"} role="group" aria-label={g.label} className="flex flex-col gap-0.5">
-                {gi > 0 && <GroupHead label={g.label!} collapsed={collapsed} />}
+                {gi > 0 && <GroupHead label={g.label!} collapsed={mini} />}
                 {g.items.map(({ href, label, icon: Icon }) => {
               const active = path.startsWith(href);
               return (
                 <Link
                   key={href}
                   href={href}
-                  title={collapsed ? label : undefined}
+                  title={mini ? label : undefined}
                   className={cn(
                     "press relative flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[13px]",
                     active ? "bg-surface-3 font-medium text-text" : "text-text-2 hover:bg-surface-2 hover:text-text",
-                    collapsed && "justify-center px-0",
+                    mini && "justify-center px-0",
                   )}
                 >
                   <Icon size={16} />
-                  {!collapsed && label}
+                  {!mini && label}
                 </Link>
               );
                 })}
               </div>
             ))}
             <div role="group" aria-label="Coming next" className="flex flex-col gap-0.5">
-            <GroupHead label="Coming next" collapsed={collapsed} />
+            <GroupHead label="Coming next" collapsed={mini} />
             {SOON.map(({ label, icon: Icon, phase }) => (
               <div
                 key={label}
                 title={`${label} · ${phase}`}
-                className={cn("flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[13px] text-text-3", collapsed && "justify-center px-0")}
+                className={cn("flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[13px] text-text-3", mini && "justify-center px-0")}
               >
                 <Icon size={16} />
-                {!collapsed && (
+                {!mini && (
                   <>
                     {label}
                     <span className="ml-auto rounded-full bg-surface-2 px-1.5 py-0.5 text-[10px]">{phase}</span>
@@ -146,15 +175,15 @@ export function Shell({ me, workspaces, children }: { me: Me; workspaces: Worksp
             {["org.manage", "settings.manage"].some((p) => can(me, p)) && <div className="mx-2.5 my-1 border-t border-line" aria-hidden />}
             {["org.manage", "settings.manage"].some((p) => can(me, p)) && <Link
               href="/settings"
-              title={collapsed ? "Settings" : undefined}
+              title={mini ? "Settings" : undefined}
               className={cn(
                 "press flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[13px]",
                 path.startsWith("/settings") ? "bg-surface-3 font-medium" : "text-text-2 hover:bg-surface-2 hover:text-text",
-                collapsed && "justify-center px-0",
+                mini && "justify-center px-0",
               )}
             >
               <Settings size={16} />
-              {!collapsed && "Settings"}
+              {!mini && "Settings"}
             </Link>}
           </nav>
 
@@ -164,13 +193,13 @@ export function Shell({ me, workspaces, children }: { me: Me; workspaces: Worksp
               <button
                 className={cn(
                   "press m-3 flex h-11 items-center gap-2 rounded-xl border border-line bg-surface-2 px-2.5 text-left hover:border-line-strong",
-                  collapsed && "justify-center px-0",
+                  mini && "justify-center px-0",
                 )}
               >
                 <span className="grid size-6 shrink-0 place-items-center rounded-md bg-surface-3 text-[11px] font-semibold">
                   {workspace.name.slice(0, 2).toUpperCase()}
                 </span>
-                {!collapsed && (
+                {!mini && (
                   <>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[13px] font-medium">{workspace.name}</span>
@@ -202,7 +231,7 @@ export function Shell({ me, workspaces, children }: { me: Me; workspaces: Worksp
               Test organization · changes here don&apos;t affect the real schedule
             </div>
           )}
-          <TopBar />
+          <TopBar onMenu={narrow ? () => setMenuOpen(true) : undefined} menuOpen={menuOpen} />
           <main className="relative min-h-0 flex-1 overflow-auto">
             <div key={path}>
               {children}

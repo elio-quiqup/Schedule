@@ -17,6 +17,7 @@ declare
   a1 uuid; a2 uuid; f1 uuid; f2 uuid; c1 uuid; o3 uuid; oneoff uuid; sk uuid;
   x1 uuid; x2 uuid; x3 uuid; y1 uuid; y2 uuid; y3 uuid; y4 uuid;
   t6 uuid; t7 uuid; t8 uuid; t9 uuid; t10 uuid; dx date; ds date;
+  tf uuid; ty uuid; r1 uuid; r2 uuid; r3 uuid; r4 uuid; r5 uuid; since0 timestamptz; at0 timestamptz;
   r jsonb; p jsonb; n int; err text; log text[] := '{}';
 begin
   select auth_user_id into login from people where display_name = 'Ahmad' and workspace_id = ws;
@@ -130,10 +131,11 @@ begin
   r := task_assign(ws, d0, array[t1, t2], array[ahmad, farah], 'each');
   if (r->>'created')::int <> 0 or (r->>'skipped')::int <> 4 then raise exception 'FAIL each again: %', r; end if;
 
-  -- spread: Charbel has nothing (first), then Ahmad and Farah (2 each, by name).
-  -- t1 → Charbel, t2 → Ahmad (has it already: skipped), t3 → Farah.
-  r := task_assign(ws, d0, array[t1, t2, t3], array[ahmad, farah, charbel], 'spread');
-  if (r->>'created')::int <> 2 or (r->>'skipped')::int <> 1 then raise exception 'FAIL spread: %', r; end if;
+  -- the tasks later sections need: t1 for Charbel, t3 for Farah (sharing out is tested on its own day below)
+  r := task_assign(ws, d0, array[t1], array[charbel], 'each');
+  if (r->>'created')::int <> 1 then raise exception 'FAIL each t1 → Charbel: %', r; end if;
+  r := task_assign(ws, d0, array[t3], array[farah], 'each');
+  if (r->>'created')::int <> 1 then raise exception 'FAIL each t3 → Farah: %', r; end if;
   select id into c1 from tasks where template_id = t1 and date = d0 and assignee_id = charbel;
   if c1 is null or not exists (select 1 from tasks where template_id = t3 and date = d0 and assignee_id = farah) then
     raise exception 'FAIL: spread went to the wrong people';
@@ -145,7 +147,30 @@ begin
   if o3 is null or (select team_id from tasks where id = o3) <> cs then raise exception 'FAIL: open task missing or without its team'; end if;
   r := task_assign(ws, d0, array[t3], null, 'open');
   if (r->>'created')::int <> 0 or (r->>'skipped')::int <> 1 then raise exception 'FAIL open again: %', r; end if;
-  log := log || 'quick assign: each, share out evenly (lightest first) and open; the same task is never made twice'::text;
+  -- share out evenly keeps a task in its own team, lightest load first (counting this batch), ties by name
+  update people set team_id = ff where id = hani;
+  tf := task_template_save(null, ff, 'Check stuck orders', null, 'normal', null, null, null, null, null, null, null, null);
+  ty := task_template_save(null, cs, 'Fallback check', null, 'normal', null, null, null, null, null, null, null, null);
+  r := task_assign(ws, d0 + 20, array[tf, t1, t2, t3], array[charbel, hani, ahmad], 'spread');
+  -- all loads 0: tf → Hani (the only FF person); t1 → Ahmad (CS, by name); t2 → Charbel; t3 → Ahmad (1 each, by name)
+  if (r->>'created')::int <> 4 or (r->>'skipped')::int <> 0
+     or not exists (select 1 from tasks where template_id = tf and date = d0 + 20 and assignee_id = hani)
+     or not exists (select 1 from tasks where template_id = t1 and date = d0 + 20 and assignee_id = ahmad)
+     or not exists (select 1 from tasks where template_id = t2 and date = d0 + 20 and assignee_id = charbel)
+     or not exists (select 1 from tasks where template_id = t3 and date = d0 + 20 and assignee_id = ahmad) then
+    raise exception 'FAIL spread by team: % / %', r,
+      (select jsonb_agg(jsonb_build_object('t', template_id, 'who', assignee_id)) from tasks where date = d0 + 20);
+  end if;
+  -- nobody from the template's team is ticked: it goes to someone ticked anyway
+  r := task_assign(ws, d0 + 20, array[ty], array[hani], 'spread');
+  if (r->>'created')::int <> 1 or not exists (select 1 from tasks where template_id = ty and date = d0 + 20 and assignee_id = hani) then
+    raise exception 'FAIL spread fallback: %', r;
+  end if;
+  -- pressing it again makes nothing new
+  r := task_assign(ws, d0 + 20, array[tf, t1, t2, t3, ty], array[charbel, hani, ahmad], 'spread');
+  if (r->>'created')::int <> 0 or (r->>'skipped')::int <> 5 then raise exception 'FAIL spread again: %', r; end if;
+  update people set team_id = cs where id = hani;
+  log := log || 'quick assign: each, share out evenly (same team first, lightest first) and open; the same task is never made twice'::text;
 
   -- one-off tasks
   begin perform task_create(ws, null, d0, 'Order printer paper', null, null, 'normal', null, null, null, null);
@@ -763,6 +788,52 @@ begin
   end if;
   log := log || 'more rules: reasons cleared on remove / bring back, sessions closed by blocked / done / removed, reassign and take edge cases, copy one team with twins, recurring windows and leavers, comment limits'::text;
 
+  -- ── 12c. Undo a removal: the task comes back exactly as it was ──
+  r1 := task_create(ws, cs, d0 + 21, 'Restore done', null, ahmad, 'normal', null, null, null, null);
+  perform task_action(r1, 'start'); perform task_action(r1, 'complete');
+  select completed_at, status_since into at0, since0 from tasks where id = r1;
+  perform task_action(r1, 'cancel');
+  r := task_restore(r1);
+  if r->>'status' <> 'done' or (select completed_at from tasks where id = r1) <> at0
+     or (select completed_by from tasks where id = r1) <> elio or (select status_since from tasks where id = r1) <> since0 then
+    raise exception 'FAIL restore done: %', r;
+  end if;
+  r2 := task_create(ws, cs, d0 + 21, 'Restore blocked', null, ahmad, 'normal', null, null, null, null);
+  perform task_action(r2, 'block', 'Waiting on IT');
+  perform task_action(r2, 'cancel');
+  r := task_restore(r2);
+  if r->>'status' <> 'blocked' or r->>'blocked_reason' <> 'Waiting on IT' then raise exception 'FAIL restore blocked: %', r; end if;
+  r3 := task_create(ws, cs, d0 + 21, 'Restore paused', null, ahmad, 'normal', null, null, null, null);
+  perform task_action(r3, 'start'); perform task_action(r3, 'pause');
+  perform task_action(r3, 'cancel');
+  r := task_restore(r3);
+  if r->>'status' <> 'paused' or r->>'pause_cause' <> 'manual' then raise exception 'FAIL restore paused: %', r; end if;
+  -- in progress comes back in progress; what Ahmad started meanwhile pauses, as with Start
+  r4 := task_create(ws, cs, d0 + 21, 'Restore in progress', null, ahmad, 'normal', null, null, null, null);
+  r5 := task_create(ws, cs, d0 + 21, 'Started meanwhile', null, ahmad, 'normal', null, null, null, null);
+  perform task_action(r4, 'start'); perform task_action(r4, 'cancel'); perform task_action(r5, 'start');
+  r := task_restore(r4);
+  if r->>'status' <> 'in_progress'
+     or (select status from tasks where id = r5) <> 'paused' or (select pause_cause from tasks where id = r5) <> 'switched'
+     or (select count(*) from task_sessions where task_id = r4 and ended_at is null) <> 1 then
+    raise exception 'FAIL restore in progress: %', r;
+  end if;
+  if (select count(*) from task_events where task_id = r4 and action = 'restored' and detail->>'to' = 'in_progress') <> 1 then
+    raise exception 'FAIL: restore not in the history';
+  end if;
+  begin perform task_restore(r2); raise exception 'FAIL: restored a task that is not removed';
+  exception when others then err := sqlerrm; end;
+  if err <> 'This task is not removed.' then raise exception 'FAIL restore message: %', err; end if;
+  perform task_action(r2, 'cancel');
+  update people set auth_user_id = null where auth_user_id = login;
+  update people set auth_user_id = login where id = ahmad;
+  begin perform task_restore(r2); raise exception 'FAIL: an agent restored a task';
+  exception when others then err := sqlerrm; end;
+  if err <> 'Not allowed' then raise exception 'FAIL agent restore message: %', err; end if;
+  update people set auth_user_id = null where auth_user_id = login;
+  update people set auth_user_id = login where id = elio;
+  log := log || 'undo a removal: done (who and when), blocked (reason), paused (cause) and in progress come back as they were; managers only'::text;
+
   -- ── 13. Row rules: an agent reads tasks but writes only through the functions ──
   update people set auth_user_id = null where auth_user_id = login;
   update people set auth_user_id = login where id = ahmad;
@@ -808,7 +879,8 @@ begin
     select to_jsonb(k) into before_tpl from task_templates k where id = t1;
     for i in 1..2 loop                      -- 1 = outsider manager, 2 = no token at all
       if i = 2 then perform set_config('request.jwt.claims', '{}', true); end if;
-      calls := calls + 13;
+      calls := calls + 14;
+      begin perform task_restore(o3); exception when others then refused := refused + 1; end;
       begin perform task_action(o3, 'claim'); exception when others then refused := refused + 1; end;
       begin perform task_action(o3, 'cancel'); exception when others then refused := refused + 1; end;
       begin perform task_update(o3, 'Hijacked', null, null, null, null); exception when others then refused := refused + 1; end;
@@ -834,7 +906,7 @@ begin
       raise exception 'FAIL: a cross-org / no-token write changed data';
     end if;
   end;
-  log := log || 'another org''s manager and a caller with no login can''t change anything here (13 writes each)'::text;
+  log := log || 'another org''s manager and a caller with no login can''t change anything here (14 writes each)'::text;
 
   raise exception 'TESTS PASSED: %', array_to_string(log, ' · ');
 end $$;

@@ -120,42 +120,63 @@ describe("canDrop", () => {
 });
 
 describe("planAssign", () => {
-  const people = [{ id: "a", name: "Ahmad", load: 2 }, { id: "f", name: "Farah", load: 0 }, { id: "c", name: "Charbel", load: 0 }];
+  const CS = "cs", FF = "ff";
+  const people = [
+    { id: "a", name: "Ahmad", load: 2, team_id: CS }, { id: "f", name: "Farah", load: 0, team_id: CS },
+    { id: "c", name: "Charbel", load: 0, team_id: CS },
+  ];
+  const T = (...ids: string[]) => ids.map((id) => ({ id, team_id: CS }));
   it("each: everyone gets every template", () => {
-    const p = planAssign("each", ["t1", "t2"], people, []);
+    const p = planAssign("each", T("t1", "t2"), people, []);
     expect(p.pairs).toHaveLength(6);
     expect(p.skipped).toBe(0);
     expect(p.pairs.filter((x) => x.assignee_id === "a").map((x) => x.template_id)).toEqual(["t1", "t2"]);
   });
   it("each: skips a template a person already has that day", () => {
-    const p = planAssign("each", ["t1", "t2"], people, [{ template_id: "t1", assignee_id: "a" }, { template_id: "t9", assignee_id: "f" }, { template_id: null, assignee_id: "f" }]);
+    const p = planAssign("each", T("t1", "t2"), people, [{ template_id: "t1", assignee_id: "a" }, { template_id: "t9", assignee_id: "f" }, { template_id: null, assignee_id: "f" }]);
     expect(p.pairs).toHaveLength(5);
     expect(p.skipped).toBe(1);
     expect(p.pairs).not.toContainEqual({ template_id: "t1", assignee_id: "a" });
   });
-  it("spread: shares templates round-robin, lightest load first, then name", () => {
-    const p = planAssign("spread", ["t1", "t2", "t3", "t4"], people, []);
-    expect(p.pairs.map((x) => x.assignee_id)).toEqual(["c", "f", "a", "c"]);
+  it("spread: lightest load first, counting what this batch gives out; ties go by name", () => {
+    const p = planAssign("spread", T("t1", "t2", "t3", "t4"), people, []);
+    // loads a2 c0 f0 → Charbel (tie with Farah, by name) → c1; Farah → f1; Charbel (tie, by name) → c2; Farah (1 < 2)
+    expect(p.pairs.map((x) => x.assignee_id)).toEqual(["c", "f", "c", "f"]);
     expect(p.skipped).toBe(0);
   });
-  it("spread: skips a pair that already exists instead of moving it to someone else", () => {
-    const p = planAssign("spread", ["t1", "t2"], people, [{ template_id: "t1", assignee_id: "c" }]);
+  it("spread: keeps each task in its own team when someone from that team is ticked", () => {
+    const mixed = [...people, { id: "j", name: "Jamila", load: 0, team_id: FF }];
+    const p = planAssign("spread", [{ id: "cs1", team_id: CS }, { id: "ff1", team_id: FF }, { id: "ff2", team_id: FF }], mixed, []);
+    expect(p.pairs).toEqual([
+      { template_id: "cs1", assignee_id: "c" }, { template_id: "ff1", assignee_id: "j" }, { template_id: "ff2", assignee_id: "j" },
+    ]);
+  });
+  it("spread: falls back to everyone ticked when nobody from the template's team is", () => {
+    const p = planAssign("spread", [{ id: "ff1", team_id: FF }, { id: "x", team_id: null }], people, []);
+    expect(p.pairs).toEqual([{ template_id: "ff1", assignee_id: "c" }, { template_id: "x", assignee_id: "f" }]);
+  });
+  it("spread: a template any ticked person already has is skipped, so assigning twice adds nothing", () => {
+    // Charbel's load already counts the t1 he has
+    const loaded = people.map((x) => (x.id === "c" ? { ...x, load: 1 } : x));
+    const p = planAssign("spread", T("t1", "t2"), loaded, [{ template_id: "t1", assignee_id: "c" }]);
     expect(p.pairs).toEqual([{ template_id: "t2", assignee_id: "f" }]);
     expect(p.skipped).toBe(1);
+    const again = planAssign("spread", T("t1", "t2"), loaded, [...p.pairs, { template_id: "t1", assignee_id: "c" }]);
+    expect(again).toEqual({ pairs: [], skipped: 2 });
   });
   it("open: one unassigned task per template, people ignored", () => {
-    const p = planAssign("open", ["t1", "t2"], people, [{ template_id: "t1", assignee_id: null }, { template_id: "t2", assignee_id: "a" }]);
+    const p = planAssign("open", T("t1", "t2"), people, [{ template_id: "t1", assignee_id: null }, { template_id: "t2", assignee_id: "a" }]);
     expect(p.pairs).toEqual([{ template_id: "t2", assignee_id: null }]);
     expect(p.skipped).toBe(1);
-    expect(planAssign("open", ["t1"], [], []).pairs).toEqual([{ template_id: "t1", assignee_id: null }]);
+    expect(planAssign("open", T("t1"), [], []).pairs).toEqual([{ template_id: "t1", assignee_id: null }]);
   });
   it("creates nothing without people or templates", () => {
-    expect(planAssign("each", ["t1"], [], [])).toEqual({ pairs: [], skipped: 0 });
-    expect(planAssign("spread", ["t1"], [], [])).toEqual({ pairs: [], skipped: 0 });
+    expect(planAssign("each", T("t1"), [], [])).toEqual({ pairs: [], skipped: 0 });
+    expect(planAssign("spread", T("t1"), [], [])).toEqual({ pairs: [], skipped: 0 });
     expect(planAssign("each", [], people, [])).toEqual({ pairs: [], skipped: 0 });
   });
   it("ignores a template or person ticked twice", () => {
-    expect(planAssign("each", ["t1", "t1"], [people[0], people[0]], [])).toEqual({ pairs: [{ template_id: "t1", assignee_id: "a" }], skipped: 0 });
+    expect(planAssign("each", T("t1", "t1"), [people[0], people[0]], [])).toEqual({ pairs: [{ template_id: "t1", assignee_id: "a" }], skipped: 0 });
   });
 });
 

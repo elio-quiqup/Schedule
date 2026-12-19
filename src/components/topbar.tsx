@@ -7,7 +7,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import * as Dropdown from "@radix-ui/react-dropdown-menu";
 import {
   Search, CalendarDays, Home, KeyRound, Users, Settings, ListOrdered, Clock3, BarChart3, CornerDownLeft, Pencil, ClipboardList,
-  Sun, Moon, Bell, BellOff, LogOut, Check,
+  Sun, Moon, Bell, BellOff, LogOut, Check, Menu,
 } from "lucide-react";
 import { useApp } from "./app-context";
 import { NotificationBell, useNotificationPref } from "./notifications";
@@ -16,7 +16,7 @@ import { cn } from "@/lib/cn";
 import { can, type OfficeKey, type Person, type ShiftTemplate, type Team } from "@/lib/types";
 import { fmtSeg } from "@/lib/time";
 
-export function TopBar() {
+export function TopBar({ onMenu, menuOpen = false }: { onMenu?: () => void; menuOpen?: boolean } = {}) {
   const { me } = useApp();
   const notify = useNotificationPref(me.id);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -33,7 +33,12 @@ export function TopBar() {
 
   return (
     <header className="grid h-14 shrink-0 grid-cols-[1fr_minmax(120px,440px)_1fr] items-center gap-3 border-b border-line bg-bg px-4 sm:px-6">
-      <div aria-hidden />
+      {onMenu ? (
+        <button onClick={onMenu} aria-label="Open menu" aria-controls="app-menu" aria-expanded={menuOpen}
+          className="press grid size-9 place-items-center rounded-lg text-text-2 hover:bg-surface-2 hover:text-text">
+          <Menu size={18} />
+        </button>
+      ) : <div aria-hidden />}
       <button
         onClick={() => setSearchOpen(true)}
         aria-label="Search people, keys, shifts"

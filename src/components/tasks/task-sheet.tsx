@@ -22,8 +22,8 @@ import { ago } from "@/lib/integrations";
 import { useWorkspaceData } from "@/lib/use-workspace-data";
 import { taskRpc, useTaskDetail, type TaskDetail } from "@/lib/tasks-data";
 import {
-  PRIORITY_LABEL, PRIORITY_ORDER, STATUS_LABEL, describeEvent, fmtDuration, isOverdue, workedSeconds,
-  type Actor, type Task, type TaskAction, type TaskEvent, type TaskPriority,
+  PRIORITY_LABEL, PRIORITY_ORDER, describeEvent, fmtDuration, isOverdue, workedSeconds,
+  type Actor, type Task, type TaskEvent, type TaskPriority,
 } from "@/lib/tasks";
 import { Avatar, PriorityFlag, StatusChip, TaskActions, focusTasksHome, keepFocus, personName, useNow } from "./task-bits";
 
@@ -572,7 +572,6 @@ function RemoveTask({ task, onClose }: { task: Task; onClose: () => void }) {
 
   const remove = async () => {
     if (busy) return;
-    const before = task;
     setBusy(true);
     const r = await taskRpc("task_action", { p_id: task.id, p_action: "cancel", p_reason: null });
     setBusy(false);
@@ -587,18 +586,9 @@ function RemoveTask({ task, onClose }: { task: Task; onClose: () => void }) {
       action: {
         label: "Undo",
         onClick: async () => {
-          const u = await taskRpc("task_action", { p_id: task.id, p_action: "reopen", p_reason: null });
-          if (!u.ok) { toast.error("Couldn't bring the task back", { description: u.error }); return; }
-          // Reopen gives To do or Paused. Put it back in the status it had before it was removed.
-          const was = before.status;
-          const again: { action: TaskAction; reason?: string | null } | null =
-            was === "done" ? { action: "complete" }
-            : was === "in_progress" && before.assignee_id ? { action: "start" }
-            : was === "blocked" ? { action: "block", reason: before.blocked_reason?.trim() || "Blocked before it was removed" }
-            : null;
-          if (!again) return;
-          const a = await taskRpc("task_action", { p_id: task.id, p_action: again.action, p_reason: again.reason ?? null });
-          if (!a.ok) toast.error(`The task is back, but not as ${STATUS_LABEL[was].toLowerCase()}`, { description: a.error });
+          // task_restore puts it back exactly as it was: status, blocked reason, pause cause, who completed it.
+          const u = await taskRpc("task_restore", { p_id: task.id });
+          if (!u.ok) toast.error("Couldn't bring the task back", { description: u.error });
         },
       },
     });

@@ -72,7 +72,7 @@ export function TaskBoard({
   };
 
   return (
-    <div className="mt-3 overflow-x-auto pb-2">
+    <div className="mt-3 snap-x snap-mandatory overflow-x-auto scroll-px-1 pb-2 md:snap-none">
       <div className="grid min-w-[1120px] grid-cols-5 gap-3">
         {BOARD_STATUSES.map((status) => {
           const items = sortTasks(columns[status], now);
@@ -95,7 +95,7 @@ export function TaskBoard({
                 endDrag();
                 void move(task, status);
               }}
-              className={cn("flex min-h-64 flex-col rounded-2xl border p-2 transition-colors",
+              className={cn("flex min-h-64 snap-start flex-col rounded-2xl border p-2 transition-colors",
                 !dragged ? "border-line bg-surface-2/40"
                   : legal ? (over === status ? "border-accent/60 bg-accent/10" : "border-dashed border-accent/40 bg-surface-2/40")
                   : home ? "border-line bg-surface-2/40" : "border-line bg-surface-2/40 opacity-50")}>

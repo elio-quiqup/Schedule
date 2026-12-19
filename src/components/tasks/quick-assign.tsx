@@ -111,8 +111,8 @@ export function QuickAssign({
     return m;
   }, [existing]);
   const plan = useMemo(() => planAssign(
-    mode, pickedList.map((t) => t.id),
-    mode === "open" ? [] : whoList.map((p) => ({ id: p.person_id, name: p.person.display_name, load: p.load })),
+    mode, pickedList.map((t) => ({ id: t.id, team_id: t.team_id })),
+    mode === "open" ? [] : whoList.map((p) => ({ id: p.person_id, name: p.person.display_name, load: p.load, team_id: p.person.team_id })),
     (existing ?? []).map((t) => ({ template_id: t.template_id, assignee_id: t.assignee_id })),
   ), [mode, pickedList, whoList, existing]);
   const count = plan.pairs.length;
@@ -173,6 +173,12 @@ export function QuickAssign({
     </div>
   );
 
+  // "Share out evenly" picks the person, so say who gets what before anything is created.
+  const spreadLine = mode === "spread"
+    ? plan.pairs.map((x) => `${templates.find((t) => t.id === x.template_id)?.title ?? "Task"} → ${
+        people.find((p) => p.person_id === x.assignee_id)?.person.display_name ?? "?"}`).join(" · ")
+    : "";
+
   const preview = result ? (
     <p className="flex items-center gap-1.5 text-[13px] font-medium text-ok">
       <Check size={14} className="shrink-0" />
@@ -195,8 +201,11 @@ export function QuickAssign({
       <p className="text-[11.5px] text-text-3">
         {mode === "open" ? "Nobody owns them yet. People in each task's team can take one."
           : mode === "each" ? `${plural(pickedList.length, "task")} for each of ${plural(whoList.length, "person", "people")}`
-          : `${plural(pickedList.length, "task")} shared between ${plural(whoList.length, "person", "people")}, lightest load first`}
+          : `${plural(pickedList.length, "task")} shared between ${plural(whoList.length, "person", "people")}: same team first, lightest load first`}
       </p>
+      {mode === "spread" && plan.pairs.length > 0 && (
+        <p className="mt-0.5 truncate text-[11.5px] text-text-2" title={spreadLine}>{spreadLine}</p>
+      )}
     </div>
   );
 

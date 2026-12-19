@@ -117,16 +117,22 @@ export function canDrop(task: Task, to: TaskStatus, actor: Actor): TaskAction | 
 const byName = (a: { id: string; name: string }, b: { id: string; name: string }) =>
   a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
 
-/** Which tasks an assign would create, and how many it would skip because the same template is already
- *  given to that person (or already open) on the day.
+/** Which tasks an assign would create, and how many it would skip.
+ *  each / open: one task per template and person (or one open task); a pair that already exists is skipped.
+ *  spread ("Share out evenly"): each template goes to ONE ticked person: the lightest-loaded one in the
+ *  template's team (loads include what this batch already gave out; ties go by name), or the
+ *  lightest of everyone ticked when nobody from that team is ticked. A template that any ticked
+ *  person already has that day is skipped, so assigning twice never makes more tasks.
  *  existing: that date's tasks that are not removed. people.load: their unfinished tasks on that date. */
 export function planAssign(
-  mode: "each" | "spread" | "open", templateIds: string[], people: { id: string; name: string; load: number }[],
+  mode: "each" | "spread" | "open",
+  templates: { id: string; team_id: string | null }[],
+  people: { id: string; name: string; load: number; team_id: string | null }[],
   existing: { template_id: string | null; assignee_id: string | null }[],
 ): { pairs: { template_id: string; assignee_id: string | null }[]; skipped: number } {
   const key = (template: string, assignee: string | null) => `${template}|${assignee ?? ""}`;
   const taken = new Set(existing.filter((e) => e.template_id).map((e) => key(e.template_id!, e.assignee_id)));
-  const templates = [...new Set(templateIds)];
+  const tpls = templates.filter((t, i) => templates.findIndex((x) => x.id === t.id) === i);
   const who = people.filter((p, i) => people.findIndex((x) => x.id === p.id) === i);
   const pairs: { template_id: string; assignee_id: string | null }[] = [];
   let skipped = 0;
@@ -136,12 +142,19 @@ export function planAssign(
     taken.add(k);
     pairs.push({ template_id, assignee_id });
   };
-  if (mode === "open") templates.forEach((t) => add(t, null));
+  if (mode === "open") tpls.forEach((t) => add(t.id, null));
   else if (who.length === 0) return { pairs, skipped };
-  else if (mode === "each") templates.forEach((t) => who.forEach((p) => add(t, p.id)));
+  else if (mode === "each") tpls.forEach((t) => who.forEach((p) => add(t.id, p.id)));
   else {
-    const order = [...who].sort((a, b) => a.load - b.load || byName(a, b));
-    templates.forEach((t, i) => add(t, order[i % order.length].id));
+    const slots = [...who].sort(byName).map((p) => ({ ...p }));
+    for (const t of tpls) {
+      if (slots.some((p) => taken.has(key(t.id, p.id)))) { skipped++; continue; }
+      const inTeam = slots.some((p) => p.team_id === t.team_id);
+      let best: (typeof slots)[number] | null = null;
+      for (const p of slots) if ((!inTeam || p.team_id === t.team_id) && (!best || p.load < best.load)) best = p;
+      best!.load++;
+      add(t.id, best!.id);
+    }
   }
   return { pairs, skipped };
 }
@@ -287,6 +300,7 @@ export function describeEvent(e: TaskEvent, name: (id: string | null) => string)
     case "completed": return `${who} completed this`;
     case "reopened": return `${who} reopened this`;
     case "cancelled": return `${who} removed this task`;
+    case "restored": return `${who} brought this task back`;
     case "edited": return `${who} edited the details`;
     case "checklist": {
       const step = typeof d.index === "number" ? ` ${d.index + 1}` : "";
