@@ -2,13 +2,17 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { format, parseISO } from "date-fns";
-import { CalendarDays, KeyRound, Home as HomeIcon, Globe, ArrowRight, Building2 } from "lucide-react";
+import { CalendarDays, KeyRound, Home as HomeIcon, Globe, ArrowRight, Building2, ClipboardList, CheckCircle2 } from "lucide-react";
 import { useApp } from "./app-context";
 import { ClockCard } from "./attendance/clock-card";
-import { Card, Skeleton } from "./ui";
+import { Button, Card, Skeleton } from "./ui";
+import { StatusChip, TaskActions, TaskMeta, useNow } from "./tasks/task-bits";
+import { useTasks, useTasksLive } from "@/lib/tasks-data";
+import { filterTasks, sortTasks, type Actor, type Task } from "@/lib/tasks";
+import { todayIn } from "@/lib/attendance";
 import { supabase } from "@/lib/supabase/client";
 import { useWorkspaceData } from "@/lib/use-workspace-data";
-import type { Assignment } from "@/lib/types";
+import { can, type Assignment } from "@/lib/types";
 import { iso, weekDays, weekStartOf } from "@/lib/time";
 import { alpha, describe } from "./schedule/logic";
 import { cn } from "@/lib/cn";
@@ -66,6 +70,8 @@ export function HomePage() {
 
       <div className="mt-6 empty:hidden"><ClockCard home /></div>
 
+      <TasksToday />
+
       <Card className="mt-4" title="Your week" description="From the published schedule" actions={<Link href="/schedule" className="flex items-center gap-1 text-[12px] font-medium text-accent">Open schedule <ArrowRight size={13} /></Link>}>
         {mine === null || !data ? (
           <Skeleton className="h-24" />
@@ -110,6 +116,70 @@ export function HomePage() {
           </div>
         )}
       </Card>
+    </div>
+  );
+}
+
+// ── Your tasks today: the task in progress, what is next, and how far along the day is ──
+const NEXT_SHOWN = 3;
+function TasksToday() {
+  const { me, workspace } = useApp();
+  const date = todayIn(workspace.timezone);
+  const { data, error, reload } = useTasks(workspace.id, date);
+  useTasksLive(workspace.id);
+  const now = useNow(15_000);
+  const actor: Actor = { id: me.id, manage: can(me, "tasks.manage"), teamId: me.team_id };
+
+  const mine = data ? filterTasks(data, { mine: me.id }) : [];
+  const done = mine.filter((t) => t.status === "done").length;
+  const current = mine.find((t) => t.status === "in_progress" && t.assignee_id === me.id) ?? mine.find((t) => t.status === "in_progress");
+  const waiting = sortTasks(mine.filter((t) => t !== current && (t.status === "todo" || t.status === "paused" || t.status === "blocked")), now);
+  const next = waiting.slice(0, NEXT_SHOWN);
+
+  return (
+    <Card className="mt-4" title="Your tasks today"
+      description={data && mine.length > 0 ? `${done} of ${mine.length} done` : undefined}
+      actions={<Link href="/tasks" className="flex items-center gap-1 text-[12px] font-medium text-accent">Go to Tasks <ArrowRight size={13} /></Link>}>
+      {!data && error ? (
+        <div className="flex flex-wrap items-center gap-3 text-[13px]">
+          <span className="text-bad">Couldn&apos;t load your tasks: {error}</span>
+          <Button size="sm" variant="secondary" onClick={reload}>Try again</Button>
+        </div>
+      ) : !data ? (
+        <Skeleton className="h-14 rounded-xl" />
+      ) : mine.length === 0 ? (
+        <p className="flex items-center gap-2 text-[13px] text-text-2"><ClipboardList size={15} />
+          Nothing assigned to you today. Go to Tasks to take an open task from your team.</p>
+      ) : !current && next.length === 0 ? (
+        <p className="flex items-center gap-2 text-[13px] text-text-2"><CheckCircle2 size={15} className="text-ok" />
+          All done for today.</p>
+      ) : (
+        <div className="grid gap-2">
+          {current && <TaskRow task={current} actor={actor} now={now} meId={me.id} current />}
+          {next.map((t) => <TaskRow key={t.id} task={t} actor={actor} now={now} meId={me.id} />)}
+          {waiting.length > next.length && (
+            <p className="text-[12px] text-text-3">{waiting.length - next.length} more to do. <Link href="/tasks" className="font-medium text-accent">See them all</Link></p>
+          )}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function TaskRow({ task, actor, now, meId, current = false }: { task: Task; actor: Actor; now: number; meId: string; current?: boolean }) {
+  const assisting = task.assignee_id !== meId;
+  return (
+    <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border px-3 py-2.5", current ? "border-accent/40 bg-accent/[0.06]" : "border-line")}>
+      <div className="min-w-0 flex-1 basis-56">
+        <div className="flex items-center gap-2">
+          {current && <span className="shrink-0 text-[11.5px] font-medium text-accent">{assisting ? "Assisting on" : "Working on"}</span>}
+          <span className="min-w-0 truncate text-[13px] font-medium" title={task.title}>{task.title}</span>
+          {!current && task.status !== "todo" && <StatusChip status={task.status} />}
+          {!current && assisting && <span className="shrink-0 text-[11.5px] text-text-3">Assisting</span>}
+        </div>
+        <TaskMeta task={task} now={now} reason className="mt-1" />
+      </div>
+      <TaskActions task={task} actor={actor} compact={!current} />
     </div>
   );
 }

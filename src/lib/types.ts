@@ -49,4 +49,5 @@ export const PERMISSIONS: { key: string; label: string; hint: string }[] = [
   { key: "attendance.manage", label: "Manage attendance", hint: "See the team, edit days, approve corrections" },
   { key: "attendance.exempt", label: "Attendance optional", hint: "Doesn't have to check in; never flagged late or no-show" },
   { key: "attendance.self_edit", label: "Fix own attendance", hint: "Changes their own times without approval" },
+  { key: "tasks.manage", label: "Manage tasks", hint: "Templates, assigning, reassigning" },
 ];

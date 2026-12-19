@@ -72,6 +72,21 @@ There are two orgs: **Quiqup (Test)**, seeded with the CS Beirut team for trying
 
 Coming next: leave requests.
 
+## Tasks
+
+- **Tasks page** (`/tasks`, sidebar → Work): what the team has to do on a day. Managers (`tasks.manage`) get **All tasks** as a board (drag a card between columns) or a list, with search, team, person and status filters, any date, and "Unfinished from earlier days". Agents get **My tasks**: the task in progress with its timer, what is next, paused or blocked tasks, tasks they assist on, and open tasks of their team to take.
+- **For managers**: "Assign tasks" picks templates and people in one go (everyone gets each, share out evenly, or leave open) and shows how many tasks it will create before saving; people with the right skills who are on shift and have the lightest load are suggested, the manager confirms. Also: add a one-off task, copy another day, reassign, add assistants, edit, and remove a task. Unfinished tasks stay on their day.
+- **For agents**: Start, Pause, Blocked… (with a reason), Unblock, Complete and Reopen on their own tasks; "Take it" on an open task of their team. Assistants tick checklist steps and comment but do not change the status. Everyone in the org can read tasks and comment.
+- **Statuses**: To do, In progress, Paused, Blocked, Done (and Removed, which managers set). One task in progress per person: starting another pauses the first.
+- **Auto-pause**: starting a break or a meeting, or checking out, pauses the person's task in progress and records why ("on break", "in a meeting", "checked out"). It never restarts by itself. Time spent is the sum of the task's work sessions, so breaks are not counted.
+- **Templates** belong to a team: title, instructions, priority, due time, estimate, checklist steps and skills. A **recurring template** has weekdays, optional people and optional from/until dates; its tasks are created once per day, the first time anyone opens Tasks or Team status for that date. A listed person who is off on the published schedule is skipped and the task is left open.
+- **Skills**: a list per workspace; people and templates are tagged, and Assign tasks uses them for its suggestions.
+- **Team status** shows what each person is working on (or paused / blocked on, with the reason) and how many of today's tasks are done: on the lead's cards and list, and on the read-only Team view every agent now has. **Home** has "Your tasks today".
+- **Permission** `tasks.manage` ("Manage tasks"): templates, skills, assigning, reassigning, editing and removing. Roles with Manage attendance start with it.
+- Tables: `tasks`, `task_templates`, `task_skills`, `person_skills`, `task_assistants`, `task_sessions` (time spent), `task_events` (history and comments), `task_recurring_applied`. No direct writes; everything goes through the RPCs (`task_action`, `task_assign`, `task_create`, `task_update`, `task_reassign`, `task_copy_day`, `task_checklist_set`, `task_comment`, `task_ensure_day`, `task_template_save`…). The rules live twice on purpose: in SQL, and in `src/lib/tasks.ts` for the buttons and the board (`src/lib/tasks.test.ts`).
+- Data hooks are in `src/lib/tasks-data.ts`; every key starts with `tasks:` and refreshes after a change, on live database changes and when returning to the tab.
+- SQL test: `supabase/tests/tasks.sql` (one block against the test org; it rolls itself back and ends with `TESTS PASSED`).
+
 ## Data in the browser: shared cache
 - `src/lib/cache.ts` (no library): one entry per key, shared by every view that uses it. A cached result shows at once and refreshes in the background when it is older than its limit.
 - Keys carry what the data depends on (`ws:<workspace>`, `att:board:<workspace>:<date>`, `att:range:<person>:<from>:<to>`…), so a different workspace or date never shows old data.

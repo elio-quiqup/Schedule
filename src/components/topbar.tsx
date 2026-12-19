@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as Dropdown from "@radix-ui/react-dropdown-menu";
 import {
-  Search, CalendarDays, Home, KeyRound, Users, Settings, ListOrdered, Clock3, BarChart3, CornerDownLeft, Pencil,
+  Search, CalendarDays, Home, KeyRound, Users, Settings, ListOrdered, Clock3, BarChart3, CornerDownLeft, Pencil, ClipboardList,
   Sun, Moon, Bell, BellOff, LogOut, Check,
 } from "lucide-react";
 import { useApp } from "./app-context";
@@ -153,6 +153,7 @@ function SearchPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (v
     { id: "p-schedule", group: "Pages", label: "Schedule", icon: CalendarDays, href: "/schedule" },
     { id: "p-prefs", group: "Pages", label: "Preferences", icon: ListOrdered, href: "/preferences" },
     { id: "p-att", group: "Pages", label: "Team status", icon: Clock3, href: "/team-status", keywords: "attendance check in out presence maqsam freshchat" },
+    { id: "p-tasks", group: "Pages", label: "Tasks", icon: ClipboardList, href: "/tasks", keywords: "tasks to do assign board templates" },
     { id: "p-keys", group: "Pages", label: "Keys", icon: KeyRound, href: "/keys" },
     ...(can(me, "attendance.manage") ? [{ id: "p-reports", group: "Pages" as const, label: "Reports", icon: BarChart3, href: "/reports" }] : []),
     ...(can(me, "people.manage") ? [{ id: "p-people", group: "Pages" as const, label: "People", icon: Users, href: "/people" }] : []),

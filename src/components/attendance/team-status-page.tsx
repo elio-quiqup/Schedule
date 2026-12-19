@@ -1,6 +1,8 @@
 "use client";
 // Team status page (was "Attendance").
 //  - Platform statuses (Maqsam, Freshchat…) from enabled integrations show for everyone.
+//  - What each person is working on (Tasks) shows for everyone, today only.
+//  - Team (everyone else): a read-only view of teammates with their task and platform statuses, no attendance details.
 //  - Team (leads with attendance.manage): everyone's status for a date, live, as cards grouped by team
 //    (or a list). "Adjust times" fixes one check-in, check-out, break or meeting.
 //  - Requests (leads): correction requests to approve or reject.
@@ -19,6 +21,10 @@ import { DayEditor, type EditorMode } from "./day-editor";
 import { AdjustDialog } from "./adjust-dialog";
 import { Requests } from "./requests";
 import { PlatformBar, PlatformChips, TeamPlatforms } from "./platform-status";
+import { WorkingOn } from "../tasks/working-on";
+import { useTaskPresence, useTasksLive } from "@/lib/tasks-data";
+import { currentTaskFor, type TaskPresence, type TaskPresenceRow } from "@/lib/tasks";
+import { invalidate } from "@/lib/cache";
 import { statusesFor, usePresence, type PersonStatus } from "@/lib/integrations";
 import { useAttBoard, useAttRange, useAttSettings, usePendingCount, type AttRow } from "@/lib/attendance-data";
 import { useWorkspaceData } from "@/lib/use-workspace-data";
@@ -43,7 +49,7 @@ export function TeamStatusPage() {
   const lead = can(me, "attendance.manage");
   const [tab, setTab] = useState<"today" | "requests" | "mine">(lead ? "today" : "mine");
   const pending = usePendingCount(workspace.id, lead);
-  // Platform statuses (enabled integrations) are for everyone; agents get a read-only team view.
+  // Agents always get a read-only team view: what teammates are working on, plus platform statuses when connected.
   const { data: presence } = usePresence(workspace.id);
   const platforms = (presence?.sources.length ?? 0) > 0;
   return (
@@ -53,7 +59,7 @@ export function TeamStatusPage() {
         <span className="text-[13px] text-text-3">
           {platforms ? "Who's in, on a break or available on your connected platforms, against the published schedule." : "Check-in and check-out times against the published schedule."}
         </span>
-        {!lead && platforms && (
+        {!lead && (
           <div className="ml-auto">
             <Segmented size="sm" value={tab === "mine" ? "mine" : "today"} onChange={setTab} options={[
               { value: "today", label: <><Users size={13} /> Team</> },
@@ -72,7 +78,7 @@ export function TeamStatusPage() {
         )}
       </div>
       {tab === "today" && lead ? <TeamDay /> : tab === "requests" && lead ? <Requests />
-        : tab === "today" && platforms ? <EveryonePlatforms /> : <MyWeek />}
+        : tab === "today" ? <EveryonePlatforms /> : <MyWeek />}
     </div>
   );
 }
@@ -113,6 +119,11 @@ function TeamDay() {
   const platforms = (presence?.sources.length ?? 0) > 0;
   // Platform statuses are live, so they only make sense on today's board.
   const statusOf = (pid: string): PersonStatus[] => (platforms && date === todayIn(tz) ? statusesFor(presence, pid, now) : []);
+  // What each person is working on. Live too, so today only. If this feed fails or is empty, the board is unchanged.
+  const taskFeed = useTodayTaskFeed(workspace.id, todayIn(tz));
+  const tasksOn = date === todayIn(tz) && !!taskFeed && taskFeed.rows.length + taskFeed.counts.length > 0;
+  const taskOf = (pid: string): TaskPresenceRow | null => (tasksOn ? currentTaskFor(taskFeed, pid) : null);
+  const taskCountOf = (pid: string) => (tasksOn ? taskFeed.counts.find((c) => c.person_id === pid) ?? null : null);
   const rows: Row[] | null = board?.rows ?? null;
   const pending = board?.pending ?? [];
 
@@ -166,9 +177,16 @@ function TeamDay() {
     { key: "dayoff", label: "Off", icon: <Sun size={13} /> },
   ];
   const showPlatforms = platforms && isToday;
-  const listCols = showPlatforms
-    ? "min-w-[1280px] grid-cols-[1.5fr_1.2fr_0.8fr_1fr_1.9fr_0.7fr_0.7fr_0.8fr_0.7fr_0.7fr_1.4fr]"
-    : "min-w-[1040px] grid-cols-[1.6fr_1.3fr_0.8fr_1fr_0.8fr_0.8fr_0.9fr_0.8fr_0.8fr_1.6fr]";
+  // List columns: Person, Shift, Where, Status, [Platforms], [Task], In, Out, Break, Meetings, Worked, Flags.
+  // The width and the columns go together; the team header rows use the same width.
+  const listMin = showPlatforms ? (tasksOn ? "min-w-[1500px]" : "min-w-[1280px]") : (tasksOn ? "min-w-[1260px]" : "min-w-[1040px]");
+  const listCols = cn(listMin, showPlatforms
+    ? (tasksOn
+      ? "grid-cols-[1.5fr_1.2fr_0.8fr_1fr_1.9fr_1.9fr_0.7fr_0.7fr_0.8fr_0.7fr_0.7fr_1.4fr]"
+      : "grid-cols-[1.5fr_1.2fr_0.8fr_1fr_1.9fr_0.7fr_0.7fr_0.8fr_0.7fr_0.7fr_1.4fr]")
+    : (tasksOn
+      ? "grid-cols-[1.6fr_1.3fr_0.8fr_1fr_1.9fr_0.8fr_0.8fr_0.9fr_0.8fr_0.8fr_1.6fr]"
+      : "grid-cols-[1.6fr_1.3fr_0.8fr_1fr_0.8fr_0.8fr_0.9fr_0.8fr_0.8fr_1.6fr]"));
   const flagChips: { key: FlagKind; tone: string }[] = [
     { key: "late", tone: "text-warn" }, { key: "early", tone: "text-warn" }, { key: "break_over", tone: "text-warn" },
     { key: "missed_out", tone: "text-bad" }, { key: "unscheduled", tone: "text-text-2" },
@@ -256,7 +274,8 @@ function TeamDay() {
               <div className={cn("grid gap-3 md:grid-cols-2", PER_ROW[perRow])}>
                 {g.items.map((e) => (
                   <PersonCard key={e.p!.id} e={e} tz={tz} nowMs={now} position={e.p!.position_id ? positions.get(e.p!.position_id) : undefined}
-                    pending={pendingFor(e.p!.id)} onAdjust={() => setAdjusting(e.r)} statuses={statusOf(e.p!.id)} />
+                    pending={pendingFor(e.p!.id)} onAdjust={() => setAdjusting(e.r)} statuses={statusOf(e.p!.id)}
+                    task={taskOf(e.p!.id)} taskCount={taskCountOf(e.p!.id)} />
                 ))}
               </div>
             </section>
@@ -265,11 +284,11 @@ function TeamDay() {
       ) : (
         <div className="mt-2 overflow-x-auto rounded-2xl border border-line bg-surface">
           <div className={cn("grid border-b border-line px-4 py-2.5 text-[11px] font-medium text-text-3", listCols)}>
-            <span>Person</span><span>Shift</span><span>Where</span><span>Status</span>{showPlatforms && <span>Platforms</span>}<span>In</span><span>Out</span><span>Break</span><span>Meetings</span><span>Worked</span><span>Flags</span>
+            <span>Person</span><span>Shift</span><span>Where</span><span>Status</span>{showPlatforms && <span>Platforms</span>}{tasksOn && <span>Task</span>}<span>In</span><span>Out</span><span>Break</span><span>Meetings</span><span>Worked</span><span>Flags</span>
           </div>
           {groups.map((g) => (
             <div key={g.id || "none"}>
-              <div className={cn("flex items-center gap-2 border-b border-line bg-surface-2/60 px-4 py-1.5 text-[11.5px] font-semibold", showPlatforms ? "min-w-[1280px]" : "min-w-[1040px]")}>
+              <div className={cn("flex items-center gap-2 border-b border-line bg-surface-2/60 px-4 py-1.5 text-[11.5px] font-semibold", listMin)}>
                 <span className="size-2 rounded-full" style={{ background: g.color }} />{g.name}<span className="font-normal text-text-3">{g.items.length}</span>
               </div>
               {g.items.map(({ r, p, state, flags, worked, breakUsed, meetingUsed }) => (
@@ -280,6 +299,7 @@ function TeamDay() {
                   <Where shift={r.shift} />
                   <span><span className={cn("whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] font-medium", STATE_TONE[state])}>{STATE_LABEL[state]}</span></span>
                   {showPlatforms && <PlatformChips statuses={statusOf(p!.id)} now={now} />}
+                  {tasksOn && <span className="min-w-0 pr-3"><WorkingOn row={taskOf(p!.id)} count={taskCountOf(p!.id)} now={now} compact /></span>}
                   <span className="tabular-nums">{fmtClock(r.day?.clock_in, tz)}</span>
                   <span className="tabular-nums">{fmtClock(r.day?.clock_out, tz)}</span>
                   <span className="tabular-nums text-text-2">{r.day?.clock_in ? `${fmtMins(breakUsed)}${r.shift?.break_minutes ? ` / ${fmtMins(r.shift.break_minutes)}` : ""}` : "–"}</span>
@@ -319,8 +339,9 @@ type CardData = {
   r: Row; p?: Person; state: AttState; tile: Tile; flags: { kind: string; text: string }[];
   worked: number; breakUsed: number; meetingUsed: number;
 };
-function PersonCard({ e, tz, nowMs, position, pending, onAdjust, statuses }: {
+function PersonCard({ e, tz, nowMs, position, pending, onAdjust, statuses, task, taskCount }: {
   e: CardData; tz: string; nowMs: number; position?: string; pending: AttCorrection | null; onAdjust: () => void; statuses: PersonStatus[];
+  task: TaskPresenceRow | null; taskCount: { done: number; total: number } | null;
 }) {
   const { r, p, state, tile, flags, worked, breakUsed, meetingUsed } = e;
   const status = tile === "leave" ? { text: cellText(r.cell), tone: "bg-accent/12 text-accent" }
@@ -342,6 +363,7 @@ function PersonCard({ e, tz, nowMs, position, pending, onAdjust, statuses }: {
         <span className={cn("shrink-0 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] font-medium", status.tone)}>{status.text}</span>
       </div>
       {statuses.length > 0 && <PlatformChips statuses={statuses} now={nowMs} className="mt-2.5" />}
+      <WorkingOn row={task} count={taskCount} now={nowMs} className={statuses.length > 0 ? "mt-1.5" : "mt-2.5"} />
 
       <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-text-2">
         <CalendarDays size={12} className="text-text-3" />
@@ -394,15 +416,27 @@ function Chip({ children, tone }: { children: React.ReactNode; tone?: "ok" | "ac
   );
 }
 
-// ── Team for everyone: platform statuses only ──
+/** Today's task feed, live. The feed is cached without a date, so after the workspace's midnight it would still
+ *  hold yesterday: then it is not shown, and it is fetched again (which also creates the new day's repeating tasks). */
+function useTodayTaskFeed(ws: string, today: string): TaskPresence | undefined {
+  const { data } = useTaskPresence(ws);
+  useTasksLive(ws);
+  const stale = !!data?.date && data.date !== today;
+  useEffect(() => { if (stale) invalidate(`tasks:presence:${ws}`); }, [stale, ws, today]);
+  return data && !stale ? data : undefined;
+}
+
+// ── Team for everyone: what teammates are working on, plus platform statuses when connected ──
 function EveryonePlatforms() {
   const { workspace } = useApp();
   const { data } = useWorkspaceData(workspace.id);
   const { data: presence } = usePresence(workspace.id);
   const now = useNow(15_000);
+  const taskFeed = useTodayTaskFeed(workspace.id, todayIn(workspace.timezone));
   const people = useMemo(() => (data?.people ?? []).filter((p) => p.active && p.workspace_id === workspace.id), [data, workspace.id]);
   const positions = useMemo(() => new Map((data?.positions ?? []).map((p) => [p.id, p.name])), [data]);
-  return <TeamPlatforms board={presence} people={people} teams={data?.teams ?? []} positions={positions} now={now} loading={!data || !presence} />;
+  // Only the people list is needed to draw the page; statuses and tasks fill in when (and if) they arrive.
+  return <TeamPlatforms board={presence} tasks={taskFeed} people={people} teams={data?.teams ?? []} positions={positions} now={now} loading={!data} />;
 }
 
 // ── Mine: one week, yourself ──

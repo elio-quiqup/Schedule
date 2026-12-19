@@ -7,7 +7,7 @@
 //     any change. Keys carry everything the data depends on (workspace, person, date…), so a
 //     different workspace or date is a different entry, never the old one.
 //   - Attendance changes are also sent to the user's other tabs (BroadcastChannel), and
-//     attendance data is refreshed when a tab becomes visible again.
+//     attendance and task data are refreshed when a tab becomes visible again.
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 
 type Entry = {
@@ -96,8 +96,10 @@ function channel(): BroadcastChannel | null {
 }
 if (typeof window !== "undefined") {
   channel();
-  // Back to this tab: attendance may have changed elsewhere (another device, a lead's fix).
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") invalidate("att:"); });
+  // Back to this tab: attendance and tasks may have changed elsewhere (another device, a lead's fix).
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") { invalidate("att:"); invalidate("tasks:"); }
+  });
 }
 
 /** After any attendance change: refresh every attendance view here and in the user's other tabs. */

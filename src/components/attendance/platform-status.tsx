@@ -3,7 +3,8 @@
 //   - PlatformBar: one line per enabled platform: when it last updated, how many are in each state,
 //     and a notice if it's failing (the page keeps working with the last known statuses).
 //   - PlatformChips: a person's status on each platform, with the platform's name.
-//   - TeamPlatforms: the read-only team view everyone gets (statuses only, no attendance details).
+//   - TeamPlatforms: the read-only team view everyone gets: what each teammate is working on (Tasks) and
+//     their platform statuses when a platform is connected. No attendance details.
 import { useMemo, useState } from "react";
 import { AlertTriangle, Search } from "lucide-react";
 import { Skeleton } from "../ui";
@@ -13,6 +14,8 @@ import type { Person, Team } from "@/lib/types";
 import {
   TONE_CLASS, ago, providerName, sourceNotice, statusesFor, type PersonStatus, type PresenceBoard, type Tone,
 } from "@/lib/integrations";
+import { WorkingOn } from "../tasks/working-on";
+import { currentTaskFor, type TaskPresence } from "@/lib/tasks";
 
 const TONE_ORDER: Tone[] = ["available", "busy", "away", "offline", "unknown"];
 const TONE_WORD: Record<Tone, string> = { available: "available", busy: "busy", away: "away", offline: "offline", unknown: "unknown" };
@@ -73,22 +76,35 @@ export function PlatformChips({ statuses, now, className }: { statuses: PersonSt
   );
 }
 
-/** Everyone's view: who's available where, by team. No attendance details. */
-export function TeamPlatforms({ board, people, teams, positions, now, loading }: {
-  board: PresenceBoard | undefined; people: Person[]; teams: Team[]; positions: Map<string, string>; now: number; loading: boolean;
+type Busy = "all" | "working" | "free";
+/** Everyone's view: what teammates are working on and who's available where, by team. No attendance details.
+ *  Works with no platform connected (board undefined or without sources) and with no task feed. */
+export function TeamPlatforms({ board, tasks, people, teams, positions, now, loading }: {
+  board: PresenceBoard | undefined; tasks?: TaskPresence; people: Person[]; teams: Team[]; positions: Map<string, string>; now: number; loading: boolean;
 }) {
   const [q, setQ] = useState("");
   const [team, setTeam] = useState("all");
   const [tone, setTone] = useState<Tone | "all">("all");
+  const [busy, setBusy] = useState<Busy>("all");
+  const hasSources = (board?.sources.length ?? 0) > 0;
   const needle = q.trim().toLowerCase();
   const rank = (statuses: PersonStatus[]) => Math.min(...statuses.map((s) => (s.missing ? 9 : TONE_ORDER.indexOf(s.tone))), 9);
   const items = useMemo(() => people
     .filter((p) => team === "all" || p.team_id === team)
     .filter((p) => !needle || p.display_name.toLowerCase().includes(needle) || p.full_name.toLowerCase().includes(needle))
-    .map((p) => ({ p, statuses: statusesFor(board, p.id, now) }))
-    .filter((x) => tone === "all" || x.statuses.some((s) => !s.missing && s.tone === tone))
-    .sort((a, b) => rank(a.statuses) - rank(b.statuses) || a.p.display_name.localeCompare(b.p.display_name)),
-  [people, team, needle, board, now, tone]);
+    .map((p) => {
+      const task = currentTaskFor(tasks, p.id);
+      return {
+        p, statuses: statusesFor(board, p.id, now), task, working: task?.status === "in_progress",
+        count: tasks?.counts.find((c) => c.person_id === p.id) ?? null,
+      };
+    })
+    .filter((x) => !hasSources || tone === "all" || x.statuses.some((s) => !s.missing && s.tone === tone))
+    .filter((x) => busy === "all" || (busy === "working") === x.working)
+    // People working on something first, then paused or blocked, then by platform status and name.
+    .sort((a, b) => (a.working ? 0 : a.task ? 1 : 2) - (b.working ? 0 : b.task ? 1 : 2)
+      || rank(a.statuses) - rank(b.statuses) || a.p.display_name.localeCompare(b.p.display_name)),
+  [people, team, needle, board, tasks, now, tone, busy, hasSources]);
   const groups = [...teams.filter((t) => !t.archived).map((t) => ({ id: t.id, name: t.name, color: t.color })), { id: "", name: "No team", color: "#8a8a8a" }]
     .map((g) => ({ ...g, items: items.filter((x) => (x.p.team_id ?? "") === g.id) }))
     .filter((g) => g.items.length > 0);
@@ -103,8 +119,12 @@ export function TeamPlatforms({ board, people, teams, positions, now, loading }:
         </div>
         <Select size="sm" ariaLabel="Team" className="w-40" value={team} onChange={setTeam}
           options={[{ value: "all", label: "All teams" }, ...teams.filter((t) => !t.archived).map((t) => ({ value: t.id, label: t.name, color: t.color }))]} />
-        <Select size="sm" ariaLabel="Status" className="w-40" value={tone} onChange={(v) => setTone(v as Tone | "all")}
-          options={[{ value: "all", label: "Any status" }, ...TONE_ORDER.slice(0, 4).map((t) => ({ value: t, label: TONE_WORD[t][0].toUpperCase() + TONE_WORD[t].slice(1) }))]} />
+        {hasSources && (
+          <Select size="sm" ariaLabel="Status" className="w-40" value={tone} onChange={(v) => setTone(v as Tone | "all")}
+            options={[{ value: "all", label: "Any status" }, ...TONE_ORDER.slice(0, 4).map((t) => ({ value: t, label: TONE_WORD[t][0].toUpperCase() + TONE_WORD[t].slice(1) }))]} />
+        )}
+        <Select size="sm" ariaLabel="Tasks" className="w-48" value={busy} onChange={(v) => setBusy(v as Busy)}
+          options={[{ value: "all", label: "Everyone" }, { value: "working", label: "Working on a task" }, { value: "free", label: "No task in progress" }]} />
         <span className="ml-auto flex items-center gap-1.5 text-[12px] text-text-2"><span className="size-1.5 animate-pulse rounded-full bg-ok" /> Live</span>
       </div>
       <PlatformBar board={board} personIds={people.map((p) => p.id)} now={now} />
@@ -122,7 +142,7 @@ export function TeamPlatforms({ board, people, teams, positions, now, loading }:
                 <span className="text-[12px] text-text-3">{g.items.length}</span>
               </div>
               <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
-                {g.items.map(({ p, statuses }) => (
+                {g.items.map(({ p, statuses, task, count }) => (
                   <div key={p.id} className="flex items-center gap-3 rounded-xl border border-line bg-surface px-3 py-2.5">
                     <span className="grid size-8 shrink-0 place-items-center rounded-full text-[11px] font-semibold text-black/75" style={{ background: p.color }}>
                       {p.display_name.split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase()}
@@ -130,8 +150,9 @@ export function TeamPlatforms({ board, people, teams, positions, now, loading }:
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[13px] font-medium">{p.display_name}</span>
                       <span className="block truncate text-[11.5px] text-text-3">{(p.position_id && positions.get(p.position_id)) || "No position"}</span>
+                      <WorkingOn row={task} count={count} now={now} compact hideAttendance className="mt-1" />
                     </span>
-                    <PlatformChips statuses={statuses} now={now} className="max-w-[60%] justify-end" />
+                    <PlatformChips statuses={statuses} now={now} className="max-w-[50%] justify-end" />
                   </div>
                 ))}
               </div>
