@@ -102,7 +102,7 @@ export function Shell({ me, workspaces, children }: { me: Me; workspaces: Worksp
           id="app-menu"
           inert={narrow && !menuOpen}
           className={cn(
-            "flex shrink-0 flex-col border-r border-line bg-surface duration-[160ms] [transition-timing-function:var(--ease-out)]",
+            "flex shrink-0 flex-col border-r border-line bg-surface max-md:duration-[160ms] max-md:[transition-timing-function:var(--ease-out)]",
             "max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-50 max-md:w-[264px] max-md:transition-transform",
             menuOpen ? "max-md:translate-x-0" : "max-md:-translate-x-full",
             mini ? "md:w-[64px]" : "md:w-[232px]",   // collapses instantly: animating width re-lays out the page
