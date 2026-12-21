@@ -7,7 +7,7 @@ import { addDays, endOfMonth, format, parseISO, startOfMonth, subMonths } from "
 import { toast } from "sonner";
 import { ArrowDown, ArrowUp, CalendarDays, Download, FileSpreadsheet, X } from "lucide-react";
 import { useApp } from "../app-context";
-import { Button, Empty, Segmented, Skeleton } from "../ui";
+import { Button, Empty, HeadHint, Segmented, Skeleton } from "../ui";
 import { DatePicker, Select } from "../pickers";
 import { Pagination } from "../pagination";
 import { useWorkspaceData } from "@/lib/use-workspace-data";
@@ -230,9 +230,11 @@ function AttendanceReport({ from, to, team, today, header }: ReportFrame) {
         {loading ? <div className="p-4"><Skeleton className="h-40" /></div> : tab === "people" ? (
           sortedSums.length === 0 ? <p className="p-10 text-center text-[13px] text-text-3">No one was scheduled or checked in during this period.</p> : <>
             <div className={cn("grid min-w-[1080px] border-b border-line px-4 py-2.5 text-[11px] font-medium text-text-3", pc)}>
-              {sortH("name", "Person")}{sortH("team", "Team")}{sortH("workedDays", "Days")}{sortH("hours", "Hours")}
-              {sortH("diff", "+/−")}{sortH("ontime", "On time")}{sortH("late", "Late")}{sortH("early", "Left early")}
-              {sortH("longBreaks", "Long breaks")}{sortH("noShows", "No-shows")}{sortH("onsite", "Onsite / remote")}{sortH("asked", "Fixes")}
+              {sortH("name", "Person")}{sortH("team", "Team")}{sortH("workedDays", "Days")}{sortH("hours", <HeadHint inButton hint="Counted once a shift is over. A day with no check-out counts no hours until it's fixed.">Hours</HeadHint>)}
+              {sortH("diff", <HeadHint inButton hint="Hours worked minus hours scheduled.">+/−</HeadHint>)}
+              {sortH("ontime", <HeadHint inButton hint={`Days worked that started within ${settings.late_grace_min}m of the shift. People whose attendance is optional aren't measured.`}>On time</HeadHint>)}
+              {sortH("late", <HeadHint inButton hint="Days that started late. People whose attendance is optional aren't measured.">Late</HeadHint>)}{sortH("early", "Left early")}
+              {sortH("longBreaks", "Long breaks")}{sortH("noShows", "No-shows")}{sortH("onsite", "Onsite / remote")}{sortH("asked", <HeadHint inButton hint="Corrections asked · days changed after the fact.">Fixes</HeadHint>)}
             </div>
             {sortedSums.map((p) => {
               const diff = p.workedMin - p.schedMin;
@@ -308,10 +310,7 @@ function AttendanceReport({ from, to, team, today, header }: ReportFrame) {
           </>
         )}
       </div>
-      <p className="mt-2 text-[11.5px] text-text-3">
-        On time = days worked that started within {settings.late_grace_min}m of the shift. Hours count once a shift is over; a day with no check-out counts no hours until it&rsquo;s fixed.
-        People whose attendance is optional aren&rsquo;t measured for punctuality. Fixes = corrections asked · days changed after the fact.
-      </p>
+      <p className="mt-2 text-[11.5px] text-text-3">Point at an underlined column name to see how it&rsquo;s counted.</p>
     </div>
   );
 }

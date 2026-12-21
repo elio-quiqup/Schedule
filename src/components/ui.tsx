@@ -4,6 +4,7 @@ import * as SwitchP from "@radix-ui/react-switch";
 import * as Popover from "@radix-ui/react-popover";
 import { Check, Loader2, X } from "lucide-react";
 import { forwardRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { cn } from "@/lib/cn";
 
 type BtnProps = React.ButtonHTMLAttributes<HTMLButtonElement> & {
@@ -236,4 +237,30 @@ export function Empty({ title, children }: { title: string; children?: React.Rea
 
 export function Skeleton({ className }: { className?: string }) {
   return <div className={cn("animate-pulse rounded-lg bg-surface-2", className)} />;
+}
+
+/** A column name with a short definition on hover or keyboard focus. Drawn in a portal, so a scrolling table
+ *  doesn't clip it. Inside a button (a sortable header) pass inButton: the button takes the focus instead. */
+export function HeadHint({ children, hint, inButton }: { children: React.ReactNode; hint: string; inButton?: boolean }) {
+  const [at, setAt] = useState<{ x: number; y: number; right: boolean } | null>(null);
+  const show = (el: HTMLElement) => {
+    const r = el.getBoundingClientRect();
+    const right = r.left > window.innerWidth - 280;
+    setAt({ x: right ? window.innerWidth - r.right : r.left, y: r.bottom + 6, right });
+  };
+  const target = (e: React.SyntheticEvent<HTMLElement>) => (inButton ? (e.currentTarget.closest("button") ?? e.currentTarget) : e.currentTarget) as HTMLElement;
+  return (
+    <span tabIndex={inButton ? undefined : 0} aria-label={inButton ? undefined : `${typeof children === "string" ? children : ""}: ${hint}`}
+      onMouseEnter={(e) => show(target(e))} onMouseLeave={() => setAt(null)}
+      onFocus={(e) => show(target(e))} onBlur={() => setAt(null)}
+      className="cursor-help underline decoration-dotted decoration-text-3/60 underline-offset-[3px] outline-none focus-visible:text-text">
+      {children}
+      {inButton && <span className="sr-only">: {hint}</span>}
+      {at && typeof document !== "undefined" && createPortal(
+        <span role="tooltip" style={{ top: at.y, ...(at.right ? { right: at.x } : { left: at.x }) }}
+          className="pointer-events-none fixed z-50 w-64 rounded-lg border border-line bg-surface-2 px-2.5 py-1.5 text-left text-[12px] font-normal normal-case leading-snug text-text-2 shadow-lg">
+          {hint}
+        </span>, document.body)}
+    </span>
+  );
 }

@@ -6,7 +6,14 @@ import { format, parseISO } from "date-fns";
 import { toast } from "sonner";
 import { Download, FileSpreadsheet, X } from "lucide-react";
 import { useApp } from "../app-context";
-import { Button, Segmented, Skeleton } from "../ui";
+import { Button, HeadHint, Segmented, Skeleton } from "../ui";
+
+const H = {
+  onTime: "Finished by its due time. Tasks with no due time aren't in the %.",
+  unfinished: "Not done by the end of its day, so today's open tasks count from tomorrow.",
+  spent: "The task's timer only: it stops on pause, break, meeting and check-out. A task handed over counts each person's share.",
+  late: "Finished after its due time, or still open once it passed.",
+};
 import { Pagination } from "../pagination";
 import { useWorkspaceData } from "@/lib/use-workspace-data";
 import { cn } from "@/lib/cn";
@@ -144,8 +151,8 @@ export function TaskReportView({ from, to, team, today, header }: ReportFrame) {
         {loading ? <div className="p-4"><Skeleton className="h-40" /></div> : view === "people" ? (
           personRows.length === 0 ? <p className="p-10 text-center text-[13px] text-text-3">No tasks were given to anyone in this period.</p> : <>
             <div className={cn("grid min-w-[980px] border-b border-line px-4 py-2.5 text-[11px] font-medium text-text-3", pc)}>
-              <span>Person</span><span>Team</span><span>Assigned</span><span>Done</span><span>On time</span><span>Unfinished</span>
-              <span>Time spent</span><span>Avg per task</span><span>Blocked</span><span>Assisted</span>
+              <span>Person</span><span>Team</span><span>Assigned</span><span>Done</span><span><HeadHint hint={H.onTime}>On time</HeadHint></span><span><HeadHint hint={H.unfinished}>Unfinished</HeadHint></span>
+              <span><HeadHint hint={H.spent}>Time spent</HeadHint></span><span>Avg per task</span><span>Blocked</span><span>Assisted</span>
             </div>
             {personRows.map((p) => (
               <button key={p.person_id} onClick={() => { setPerson(p.person_id); setView("tasks"); }} title="See their tasks"
@@ -168,7 +175,7 @@ export function TaskReportView({ from, to, team, today, header }: ReportFrame) {
         ) : view === "templates" ? (
           tplRows.length === 0 ? <p className="p-10 text-center text-[13px] text-text-3">No tasks in this period.</p> : <>
             <div className={cn("grid min-w-[760px] border-b border-line px-4 py-2.5 text-[11px] font-medium text-text-3", gc)}>
-              <span>Template</span><span>Given out</span><span>Done</span><span>Done %</span><span>Avg time</span><span>Estimate</span><span>Ran late</span>
+              <span>Template</span><span>Given out</span><span>Done</span><span>Done %</span><span>Avg time</span><span>Estimate</span><span><HeadHint hint={H.late}>Ran late</HeadHint></span>
             </div>
             {tplRows.map((g) => {
               const over = g.avgSec !== null && g.estMin !== null && g.avgSec / 60 > g.estMin * 1.2;
@@ -205,7 +212,7 @@ export function TaskReportView({ from, to, team, today, header }: ReportFrame) {
         ) : (
           tasks.length === 0 ? <p className="p-10 text-center text-[13px] text-text-3">{person ? `No tasks for ${name(person)} in this period.` : "No tasks in this period."}</p> : <>
             <div className={cn("grid min-w-[980px] border-b border-line px-4 py-2.5 text-[11px] font-medium text-text-3", tc)}>
-              <span>Date</span><span>Task</span><span>Status</span><span>Assignee</span><span>Assisting</span><span>Due</span><span>Finished</span><span>Time spent</span>
+              <span>Date</span><span>Task</span><span>Status</span><span>Assignee</span><span>Assisting</span><span>Due</span><span>Finished</span><span><HeadHint hint={H.spent}>Time spent</HeadHint></span>
             </div>
             {tasks.slice((page - 1) * pageSize, page * pageSize).map((t) => (
               <div key={t.id} className={cn("grid min-w-[980px] items-center border-b border-line px-4 py-2 text-[13px] last:border-b-0", tc)}>
@@ -228,11 +235,7 @@ export function TaskReportView({ from, to, team, today, header }: ReportFrame) {
           </>
         )}
       </div>
-      <p className="mt-2 text-[11.5px] text-text-3">
-        Removed tasks aren&rsquo;t counted. On time = finished by its due time; tasks with no due time aren&rsquo;t in the on-time %.
-        Unfinished = not done by the end of its day, so today&rsquo;s open tasks count from tomorrow. Ran late = finished after its due time, or still open once it passed.
-        Time spent = the task&rsquo;s timer only (it stops on pause, break, meeting and check-out); a task handed over counts for each person&rsquo;s share.
-      </p>
+      <p className="mt-2 text-[11.5px] text-text-3">Removed tasks aren&rsquo;t counted. Point at an underlined column name to see how it&rsquo;s counted.</p>
     </div>
   );
 }
