@@ -13,7 +13,7 @@ export function Logo() {
   return (
     <span className="flex items-center gap-2 text-[15px] font-semibold tracking-tight">
       <LogoMark />
-      Cadence
+      Connect
     </span>
   );
 }

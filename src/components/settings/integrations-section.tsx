@@ -334,7 +334,7 @@ function AgentMatcher({ integration, providerName, onChanged }: { integration: I
     <Card title="Match agents" description={agents ? `${counts.matched} of your ${people.length} people matched · ${agents.length} ${providerName} agents` : "Loading…"}>
         <div className="grid gap-3">
           <p className="text-[12px] text-text-3">
-            People are matched automatically when their email in Cadence is the same as on {providerName}. Pick someone to link by hand,
+            People are matched automatically when their email in Connect is the same as on {providerName}. Pick someone to link by hand,
             or mark an agent as not one of ours. Unmatched agents don&apos;t show anywhere.
           </p>
           {unmatchedPeople.length > 0 && agents && (
@@ -378,7 +378,7 @@ function AgentMatcher({ integration, providerName, onChanged }: { integration: I
                           ...people.map((p) => ({ value: p.id, label: p.display_name, color: p.color })),
                           { value: "ignore", label: "Not one of ours" },
                         ]} />
-                      {s && <Button size="sm" variant="ghost" onClick={() => link(a, s.id)} title="Same name in Cadence">Link {s.display_name}?</Button>}
+                      {s && <Button size="sm" variant="ghost" onClick={() => link(a, s.id)} title="Same name in Connecce">Link {s.display_name}?</Button>}
                     </span>
                   </div>
                 );
