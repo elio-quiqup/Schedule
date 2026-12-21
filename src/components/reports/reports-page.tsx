@@ -16,6 +16,7 @@ import { can } from "@/lib/types";
 import { iso, weekStartOf } from "@/lib/time";
 import { fmtClock, fmtMins, todayIn, type AttCorrection } from "@/lib/attendance";
 import { useAttReport, useAttSettings } from "@/lib/attendance-data";
+import { TaskReportView } from "./task-report-view";
 import {
   buildDays, correctionsTable, dailyTable, download, downloadXlsx, summarize, summaryTable, toCsv,
   type DayRec, type PersonSum, type ReportRow,
@@ -36,14 +37,72 @@ function rangeFor(p: Preset, today: string): [string, string] {
   }
 }
 
+type Kind = "attendance" | "tasks";
+export type ReportFrame = {
+  from: string; to: string; team: string; today: string;
+  /** The page's title row and period / team controls, with this report's export buttons on the right. */
+  header: (subtitle: string, actions: React.ReactNode) => React.ReactNode;
+};
+
+/** Reports: Attendance (attendance.manage) and Tasks (tasks.manage) share the period and team filter. */
 export function ReportsPage() {
   const { me, workspace } = useApp();
   const { data } = useWorkspaceData(workspace.id);
-  const tz = workspace.timezone;
-  const today = todayIn(tz);
+  const today = todayIn(workspace.timezone);
+  const canAtt = can(me, "attendance.manage"), canTasks = can(me, "tasks.manage");
+  const [kind, setKind] = useState<Kind>(canAtt ? "attendance" : "tasks");
   const [preset, setPreset] = useState<Preset>("this_month");
   const [[from, to], setRange] = useState<[string, string]>(() => rangeFor("this_month", today));
   const [team, setTeam] = useState("all");
+  const pick = (p: Preset) => { setPreset(p); if (p !== "custom") setRange(rangeFor(p, today)); };
+  if (!canAtt && !canTasks) {
+    return <div className="px-6 pt-10"><Empty title="Reports are for team leads">Ask a manager if you need access.</Empty></div>;
+  }
+  const label = `${format(parseISO(from), "d MMM")} – ${format(parseISO(to), "d MMM yyyy")}`;
+  const header = (subtitle: string, actions: React.ReactNode) => (
+    <>
+      <div className="flex flex-wrap items-center gap-3">
+        <h1 className="text-[24px] font-semibold tracking-tight">Reports</h1>
+        {canAtt && canTasks && (
+          <Segmented size="sm" value={kind} onChange={setKind} options={[
+            { value: "attendance", label: "Attendance" }, { value: "tasks", label: "Tasks" },
+          ]} />
+        )}
+        <span className="text-[13px] text-text-3">{subtitle}</span>
+        <div className="ml-auto flex gap-2">{actions}</div>
+      </div>
+
+      <div className="mt-5 flex flex-wrap items-center gap-2">
+        <Segmented size="sm" value={preset} onChange={pick} options={[
+          { value: "this_week", label: "This week" }, { value: "last_week", label: "Last week" },
+          { value: "this_month", label: "This month" }, { value: "last_month", label: "Last month" },
+          { value: "custom", label: "Custom" },
+        ]} />
+        {preset === "custom" ? (
+          <span className="flex items-center gap-1.5">
+            <DatePicker value={from} align="start" onChange={(v) => setRange(([, b]) => [v, v > b ? v : b])}>
+              <button className="press flex h-8 items-center gap-2 rounded-lg border border-line bg-surface-2 px-3 text-[13px] hover:border-line-strong"><CalendarDays size={14} className="text-text-3" />{format(parseISO(from), "d MMM yyyy")}</button>
+            </DatePicker>
+            <span className="text-text-3">to</span>
+            <DatePicker value={to} align="start" onChange={(v) => setRange(([a]) => [a > v ? v : a, v])}>
+              <button className="press flex h-8 items-center gap-2 rounded-lg border border-line bg-surface-2 px-3 text-[13px] hover:border-line-strong"><CalendarDays size={14} className="text-text-3" />{format(parseISO(to), "d MMM yyyy")}</button>
+            </DatePicker>
+          </span>
+        ) : <span className="text-[13px] text-text-2">{label}</span>}
+        <Select size="sm" ariaLabel="Team" className="ml-auto w-40" value={team} onChange={setTeam}
+          options={[{ value: "all", label: "All teams" }, ...(data?.teams ?? []).filter((t) => !t.archived).map((t) => ({ value: t.id, label: t.name, color: t.color }))]} />
+      </div>
+      {to > today && <p className="mt-2 text-[12px] text-text-3">Counts run up to today ({format(parseISO(today), "d MMM")}); later days aren&rsquo;t included yet.</p>}
+    </>
+  );
+  const frame: ReportFrame = { from, to, team, today, header };
+  return kind === "tasks" && canTasks ? <TaskReportView {...frame} /> : <AttendanceReport {...frame} />;
+}
+
+function AttendanceReport({ from, to, team, today, header }: ReportFrame) {
+  const { me, workspace } = useApp();
+  const { data } = useWorkspaceData(workspace.id);
+  const tz = workspace.timezone;
   const [tab, setTab] = useState<Tab>("people");
   const [now] = useState(() => Date.now());
   const [person, setPerson] = useState<string | null>(null);
@@ -51,8 +110,6 @@ export function ReportsPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
   const [exporting, setExporting] = useState<string | null>(null);
-
-  const pick = (p: Preset) => { setPreset(p); if (p !== "custom") setRange(rangeFor(p, today)); };
 
   // Shared cache: the same period opened again shows at once; any attendance change refreshes it.
   const settings = useAttSettings(workspace.id);
@@ -103,7 +160,6 @@ export function ReportsPage() {
     .sort((a, b) => b.date.localeCompare(a.date) || name(a.person_id).localeCompare(name(b.person_id))), [days, person, name]);
   const corrList = useMemo(() => corrShown.filter((c) => !person || c.person_id === person), [corrShown, person]);
 
-  const label = `${format(parseISO(from), "d MMM")} – ${format(parseISO(to), "d MMM yyyy")}`;
   const fileBase = `attendance_${workspace.name.replace(/\W+/g, "-").toLowerCase()}_${from}_to_${to}`;
   async function exportXlsx() {
     setExporting("xlsx");
@@ -138,36 +194,10 @@ export function ReportsPage() {
 
   return (
     <div className="px-6 pb-12 pt-5">
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-[24px] font-semibold tracking-tight">Reports</h1>
-        <span className="text-[13px] text-text-3">Attendance from check-in and check-out times and the published schedule.</span>
-        <div className="ml-auto flex gap-2">
-          <Button size="sm" onClick={exportCsv} disabled={loading}><Download size={14} /> CSV</Button>
-          <Button size="sm" variant="primary" onClick={exportXlsx} loading={exporting === "xlsx"} disabled={loading}><FileSpreadsheet size={14} /> Export to Excel</Button>
-        </div>
-      </div>
-
-      <div className="mt-5 flex flex-wrap items-center gap-2">
-        <Segmented size="sm" value={preset} onChange={pick} options={[
-          { value: "this_week", label: "This week" }, { value: "last_week", label: "Last week" },
-          { value: "this_month", label: "This month" }, { value: "last_month", label: "Last month" },
-          { value: "custom", label: "Custom" },
-        ]} />
-        {preset === "custom" ? (
-          <span className="flex items-center gap-1.5">
-            <DatePicker value={from} align="start" onChange={(v) => setRange(([, b]) => [v, v > b ? v : b])}>
-              <button className="press flex h-8 items-center gap-2 rounded-lg border border-line bg-surface-2 px-3 text-[13px] hover:border-line-strong"><CalendarDays size={14} className="text-text-3" />{format(parseISO(from), "d MMM yyyy")}</button>
-            </DatePicker>
-            <span className="text-text-3">to</span>
-            <DatePicker value={to} align="start" onChange={(v) => setRange(([a]) => [a > v ? v : a, v])}>
-              <button className="press flex h-8 items-center gap-2 rounded-lg border border-line bg-surface-2 px-3 text-[13px] hover:border-line-strong"><CalendarDays size={14} className="text-text-3" />{format(parseISO(to), "d MMM yyyy")}</button>
-            </DatePicker>
-          </span>
-        ) : <span className="text-[13px] text-text-2">{label}</span>}
-        <Select size="sm" ariaLabel="Team" className="ml-auto w-40" value={team} onChange={setTeam}
-          options={[{ value: "all", label: "All teams" }, ...(data?.teams ?? []).filter((t) => !t.archived).map((t) => ({ value: t.id, label: t.name, color: t.color }))]} />
-      </div>
-      {to > today && <p className="mt-2 text-[12px] text-text-3">Counts run up to today ({format(parseISO(today), "d MMM")}); later days aren&rsquo;t included yet.</p>}
+      {header("Attendance from check-in and check-out times and the published schedule.", <>
+        <Button size="sm" onClick={exportCsv} disabled={loading}><Download size={14} /> CSV</Button>
+        <Button size="sm" variant="primary" onClick={exportXlsx} loading={exporting === "xlsx"} disabled={loading}><FileSpreadsheet size={14} /> Export to Excel</Button>
+      </>)}
 
       {reportError && !rows && (
         <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-bad/30 bg-bad/10 px-4 py-3 text-[13px]">
@@ -288,7 +318,7 @@ export function ReportsPage() {
 
 const FLAG: Record<string, string> = { late: "Late", early: "Left early", missed_out: "No check-out", break_over: "Long break", unscheduled: "Not on schedule", absent: "No-show" };
 
-function Tile({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: "warn" }) {
+export function Tile({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: "warn" }) {
   return (
     <div className="rounded-2xl border border-line bg-surface px-4 py-3">
       <div className="text-[11.5px] text-text-3">{label}</div>
@@ -297,10 +327,10 @@ function Tile({ label, value, sub, tone }: { label: string; value: string; sub?:
     </div>
   );
 }
-function Num({ n, sub, bad }: { n: number; sub?: string; bad?: boolean }) {
+export function Num({ n, sub, bad }: { n: number; sub?: string; bad?: boolean }) {
   if (!n) return <span className="text-text-3">–</span>;
   return <span className="tabular-nums"><span className={bad ? "text-bad" : "text-warn"}>{n}</span>{sub && <span className="text-[11.5px] text-text-3"> · {sub}</span>}</span>;
 }
-function Chip({ children, bad, muted }: { children: React.ReactNode; bad?: boolean; muted?: boolean }) {
+export function Chip({ children, bad, muted }: { children: React.ReactNode; bad?: boolean; muted?: boolean }) {
   return <span className={cn("whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] font-medium", bad ? "bg-bad/12 text-bad" : muted ? "bg-surface-3 text-text-2" : "bg-warn/12 text-warn")}>{children}</span>;
 }

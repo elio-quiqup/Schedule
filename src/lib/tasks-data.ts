@@ -151,3 +151,9 @@ export async function taskRpc<T = unknown>(fn: string, args: Record<string, unkn
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
 }
+
+/** Task report for a period (Reports → Tasks; task managers only). Refreshes with every task change. */
+export function useTaskReport<R>(ws: string, from: string, to: string, enabled: boolean) {
+  return useCached<R>(enabled ? `tasks:report:${ws}:${from}:${to}` : null,
+    async () => must<R>(supabase().rpc("task_report", { p_ws: ws, p_from: from, p_to: to })));
+}

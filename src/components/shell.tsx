@@ -28,7 +28,8 @@ const NAV_GROUPS: { label?: string; items: { href: string; label: string; icon: 
   { label: "Insights", items: [{ href: "/reports", label: "Reports", icon: BarChart3 }] },
 ];
 // Pages only some roles see.
-const NAV_PERM: Record<string, string> = { "/people": "people.manage", "/reports": "attendance.manage" };
+// Any one of the listed permissions shows the page.
+const NAV_PERM: Record<string, string[]> = { "/people": ["people.manage"], "/reports": ["attendance.manage", "tasks.manage"] };
 const SOON = [
   { label: "Leave", icon: Plane, phase: "Next" },
 ];
@@ -128,7 +129,7 @@ export function Shell({ me, workspaces, children }: { me: Me; workspaces: Worksp
 
 
           <nav className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-3 pb-1">
-            {NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((n) => !NAV_PERM[n.href] || can(me, NAV_PERM[n.href])) }))
+            {NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((n) => !NAV_PERM[n.href] || NAV_PERM[n.href].some((p) => can(me, p))) }))
               .filter((g) => g.items.length > 0)
               .map((g, gi) => (
               <div key={g.label ?? "main"} role="group" aria-label={g.label} className="flex flex-col gap-0.5">

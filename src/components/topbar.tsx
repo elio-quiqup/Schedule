@@ -160,7 +160,7 @@ function SearchPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (v
     { id: "p-att", group: "Pages", label: "Team status", icon: Clock3, href: "/team-status", keywords: "attendance check in out presence maqsam freshchat" },
     { id: "p-tasks", group: "Pages", label: "Tasks", icon: ClipboardList, href: "/tasks", keywords: "tasks to do assign board templates" },
     { id: "p-keys", group: "Pages", label: "Keys", icon: KeyRound, href: "/keys" },
-    ...(can(me, "attendance.manage") ? [{ id: "p-reports", group: "Pages" as const, label: "Reports", icon: BarChart3, href: "/reports" }] : []),
+    ...(can(me, "attendance.manage") || can(me, "tasks.manage") ? [{ id: "p-reports", group: "Pages" as const, label: "Reports", icon: BarChart3, href: "/reports" }] : []),
     ...(can(me, "people.manage") ? [{ id: "p-people", group: "Pages" as const, label: "People", icon: Users, href: "/people" }] : []),
     ...(["org.manage", "settings.manage"].some((p) => can(me, p)) ? [{ id: "p-settings", group: "Pages" as const, label: "Settings", icon: Settings, href: "/settings" }] : []),
   ], [me]);
