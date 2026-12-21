@@ -20,7 +20,7 @@ import { ClockCard } from "./clock-card";
 import { DayEditor, type EditorMode } from "./day-editor";
 import { AdjustDialog } from "./adjust-dialog";
 import { Requests } from "./requests";
-import { PlatformBar, PlatformChips, TeamPlatforms } from "./platform-status";
+import { PlatformBar, PlatformChips, PlatformRows, TeamPlatforms, matchesPick, type PlatformPick } from "./platform-status";
 import { WorkingOn } from "../tasks/working-on";
 import { useTaskPresence, useTasksLive } from "@/lib/tasks-data";
 import { currentTaskFor, type TaskPresence, type TaskPresenceRow } from "@/lib/tasks";
@@ -99,6 +99,7 @@ function TeamDay() {
   const [team, setTeam] = useState("all");
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
+  const [pick, setPick] = useState<PlatformPick>(null);
   const [view, setView] = useState<"cards" | "list">("cards");
   const [perRow, setPerRow] = useState("3");
   const [adjusting, setAdjusting] = useState<Row | null>(null);
@@ -152,6 +153,7 @@ function TeamDay() {
   const needle = q.trim().toLowerCase();
   const shown = evaluated
     .filter((e) => filter === "all" || e.tile === filter || e.flags.some((f) => f.kind === filter))
+    .filter((e) => !pick || date !== todayIn(tz) || matchesPick(statusOf(e.p!.id), pick))   // statuses are today only
     .filter((e) => !needle || e.p!.display_name.toLowerCase().includes(needle) || e.p!.full_name.toLowerCase().includes(needle))
     .sort((a, b) => STATE_ORDER.indexOf(a.state) - STATE_ORDER.indexOf(b.state)
       || (a.r.shift?.start ?? "~").localeCompare(b.r.shift?.start ?? "~")
@@ -250,7 +252,7 @@ function TeamDay() {
           ))}
         </div>
       )}
-      {isToday && <PlatformBar board={presence} personIds={evaluated.map((e) => e.p!.id)} now={now} />}
+      {isToday && <PlatformBar board={presence} personIds={evaluated.map((e) => e.p!.id)} now={now} pick={pick} onPick={setPick} />}
       <div className="mt-3 flex items-center text-[11.5px] text-text-3">
         <span>{loadingBoard ? "Loading people…" : `${shown.length} of ${evaluated.length} people`}</span>
         <span className="ml-auto">Times in {tz}</span>
@@ -362,8 +364,8 @@ function PersonCard({ e, tz, nowMs, position, pending, onAdjust, statuses, task,
         </div>
         <span className={cn("shrink-0 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] font-medium", status.tone)}>{status.text}</span>
       </div>
-      {statuses.length > 0 && <PlatformChips statuses={statuses} now={nowMs} className="mt-2.5" />}
-      <WorkingOn row={task} count={taskCount} now={nowMs} className={statuses.length > 0 ? "mt-1.5" : "mt-2.5"} />
+      {statuses.length > 0 && <PlatformRows statuses={statuses} now={nowMs} className="mt-3" />}
+      <WorkingOn row={task} count={taskCount} now={nowMs} className={statuses.length > 0 ? "mt-2" : "mt-2.5"} />
 
       <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-text-2">
         <CalendarDays size={12} className="text-text-3" />

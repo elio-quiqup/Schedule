@@ -80,7 +80,9 @@ export function statusesFor(board: PresenceBoard | undefined, personId: string, 
     if (!row) return { provider: s.provider, name, missing: true as const };
     const updatedAt = s.last_sync_at ?? row.seen_at;
     const stale = s.health !== "ok" || !updatedAt || now - Date.parse(updatedAt) > STALE_MS;
-    return { provider: s.provider, name, missing: false as const, label: row.label, tone: row.tone, since: row.since, updatedAt, stale };
+    // Rows saved before Freshchat labels were shortened still read "Active on Intelli Assign".
+    const label = s.provider === "freshchat" ? row.label.replace(/\s+(on|in)\s+intelli\s*-?\s*assign\s*$/i, "").trim() || row.label : row.label;
+    return { provider: s.provider, name, missing: false as const, label, tone: row.tone, since: row.since, updatedAt, stale };
   });
 }
 

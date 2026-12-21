@@ -28,10 +28,15 @@ type Raw = {
   agent_status?: { id?: unknown; name?: unknown } | null;
 };
 
+/** Freshchat's IntelliAssign statuses read "Active on Intelli Assign": keep the first words. */
+export function shortFreshchatLabel(name: string): string {
+  return name.replace(/\s+(on|in)\s+intelli\s*-?\s*assign\s*$/i, "").trim() || name;
+}
+
 export function freshchatStatus(a: Raw): { label: string; tone: Tone } {
   if (a.login_status === false) return { label: "Offline", tone: "offline" };
   const avail = String(a.availability_status ?? "").toUpperCase();
-  const name = typeof a.agent_status?.name === "string" ? a.agent_status.name.trim() : "";
+  const name = typeof a.agent_status?.name === "string" ? shortFreshchatLabel(a.agent_status.name.trim()) : "";
   if (name) {
     const tone: Tone = avail === "AVAILABLE" ? "available" : /call/i.test(name) ? "busy" : /offline|logged ?out/i.test(name) ? "offline" : "away";
     return { label: name, tone };

@@ -120,6 +120,12 @@ describe("Freshchat status mapping", () => {
     expect(freshchatStatus({ availability_status: "UNAVAILABLE", login_status: true, agent_status: { name: "Lunch" } }))
       .toEqual({ label: "Lunch", tone: "away" });
   });
+  it("shortens IntelliAssign statuses", () => {
+    expect(freshchatStatus({ availability_status: "AVAILABLE", login_status: true, agent_status: { name: "Active on Intelli Assign" } }))
+      .toEqual({ label: "Active", tone: "available" });
+    expect(freshchatStatus({ availability_status: "UNAVAILABLE", login_status: true, agent_status: { name: "Inactive on IntelliAssign" } }))
+      .toEqual({ label: "Inactive", tone: "away" });
+  });
   it("falls back to availability, and logged-out agents are offline", () => {
     expect(freshchatStatus({ availability_status: "AVAILABLE" })).toEqual({ label: "Available", tone: "available" });
     expect(freshchatStatus({ availability_status: "UNAVAILABLE" })).toEqual({ label: "Unavailable", tone: "away" });

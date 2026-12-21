@@ -22,13 +22,14 @@ export async function POST(request: Request) {
       auth: { persistSession: false, autoRefreshToken: false },
     });
     const { data, error } = await admin.auth.admin.generateLink({ type: "magiclink", email });
-    if (error || !data.properties?.hashed_token) return fail("failed");
+    if (error || !data.properties?.hashed_token) { console.error("test persona link failed:", error?.code ?? "no token"); return fail("failed"); }
     const { error: vErr } = await sb.auth.verifyOtp({ type: "magiclink", token_hash: data.properties.hashed_token });
-    if (vErr) return fail("failed");
+    if (vErr) { console.error("test persona link failed:", vErr.code ?? vErr.message); return fail("failed"); }
   } else {
     // Local: password from .env.local.
     const { error } = await sb.auth.signInWithPassword({ email, password: process.env.TEST_PERSONA_PASSWORD ?? "" });
-    if (error) return fail("failed");
+    // Fails once the Email provider is off in Supabase: add the server key to .env.local to use the hosted path.
+    if (error) { console.error("test persona sign-in failed:", error.code ?? error.message); return fail("failed"); }
   }
   // A persona whose person was taken by a real Google account: the agent persona moves to another agent
   // who hasn't signed in yet; the lead persona is retired.
