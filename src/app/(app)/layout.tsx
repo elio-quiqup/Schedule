@@ -19,11 +19,14 @@ async function Gate({ children }: { children: React.ReactNode }) {
   const { data: auth } = await sb.auth.getUser();
   if (!auth.user) redirect("/sign-in");
 
-  const { data: person } = await sb
+  const load = () => sb
     .from("people")
     .select("*, roles(name, permissions), organizations(name, is_test)")
-    .eq("auth_user_id", auth.user.id)
+    .eq("auth_user_id", auth.user!.id)
     .maybeSingle();
+  let { data: person } = await load();
+  // Not linked yet: someone may have been added in People since this account first signed in.
+  if (!person && (await sb.rpc("link_my_account")).data) ({ data: person } = await load());
 
   if (!person) {
     return (
@@ -31,7 +34,7 @@ async function Gate({ children }: { children: React.ReactNode }) {
         <div className="max-w-sm text-center">
           <h1 className="text-xl font-semibold">You&apos;re signed in, but not on a team yet</h1>
           <p className="mt-2 text-sm text-text-2">
-            Ask your team lead to add {auth.user.email} in People. Then sign in again.
+            Ask your team lead to add {auth.user.email} in People, then reload this page.
           </p>
           <form action="/auth/signout" method="post" className="mt-6">
             <button className="press h-10 rounded-xl bg-surface-2 px-4 text-sm hover:bg-surface-3">Sign out</button>

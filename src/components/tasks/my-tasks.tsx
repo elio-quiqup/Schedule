@@ -64,7 +64,7 @@ export function MyTasks({ date, onOpen }: { date: string; onOpen: (taskId: strin
   }
   if (!tasks) {
     return (
-      <div className="mt-5 grid max-w-3xl gap-3">
+      <div className="mt-5 grid gap-3">
         <Skeleton className="h-40 rounded-2xl" />
         <Skeleton className="h-14 rounded-2xl" /><Skeleton className="h-14 rounded-2xl" /><Skeleton className="h-14 rounded-2xl" />
       </div>
@@ -81,7 +81,7 @@ export function MyTasks({ date, onOpen }: { date: string; onOpen: (taskId: strin
   );
 
   return (
-    <div className="mt-5 grid max-w-3xl gap-6">
+    <div className="mt-5 grid gap-6">
       {mineCount === 0 ? (
         <Empty title={`Nothing assigned to you ${day}`}>
           {s.open.length > 0
@@ -94,6 +94,9 @@ export function MyTasks({ date, onOpen }: { date: string; onOpen: (taskId: strin
         </p>
       )}
 
+      {/* Wide screens: your own work on the left, assisting / open / done on the right. */}
+      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+      <div className="grid gap-6">
       {s.working && <WorkingCard task={s.working} actor={actor} onOpen={onOpen} onChanged={changed} />}
       {!s.working && isToday && s.next.length + s.held.length > 0 && (
         <p className="rounded-2xl border border-dashed border-line-strong px-4 py-3 text-[13px] text-text-2">
@@ -109,6 +112,8 @@ export function MyTasks({ date, onOpen }: { date: string; onOpen: (taskId: strin
           }))}
         </Section>
       )}
+      </div>
+      <div className="grid gap-6">
       {s.assisting.length > 0 && (
         <Section title="Assisting" count={s.assisting.length} hint="You can tick steps and comment. The person who has the task changes its status.">
           {s.assisting.map((t) => row(t, { who: true }))}
@@ -129,6 +134,8 @@ export function MyTasks({ date, onOpen }: { date: string; onOpen: (taskId: strin
           {showDone && <div className="mt-2 overflow-hidden rounded-2xl border border-line bg-surface">{s.done.map((t) => row(t))}</div>}
         </section>
       )}
+      </div>
+      </div>
     </div>
   );
 }

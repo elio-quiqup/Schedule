@@ -30,5 +30,14 @@ export async function POST(request: Request) {
     const { error } = await sb.auth.signInWithPassword({ email, password: process.env.TEST_PERSONA_PASSWORD ?? "" });
     if (error) return fail(error.message);
   }
+  // A persona whose person was taken by a real Google account: the agent persona moves to another agent
+  // who hasn't signed in yet; the lead persona is retired.
+  const { data: linked } = await sb.rpc("link_my_account");
+  if (!linked) {
+    await sb.auth.signOut();
+    return fail(String(form.get("persona")) === "lead"
+      ? "The test lead now signs in with Google. Use Continue with Google."
+      : "Every agent has signed in with their own account, so there's no one left for the test agent.");
+  }
   return NextResponse.redirect(new URL("/schedule", url.origin), 303);
 }
