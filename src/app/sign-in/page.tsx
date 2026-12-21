@@ -12,9 +12,18 @@ export default function SignInPage({ searchParams }: { searchParams: SP }) {
   );
 }
 
+const SIGN_IN_ERRORS: Record<string, string> = {
+  failed: "Sign-in didn't go through. Try again, and if it keeps happening, tell your team lead.",
+  cancelled: "Sign-in was cancelled.",
+  domain: "Only @quiqup.com Google accounts can sign in.",
+  "lead-retired": "The test lead now signs in with Google. Use Continue with Google.",
+  "no-agent-left": "Every agent has signed in with their own account, so there's no one left for the test agent.",
+};
+
 async function SignIn({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
-  const error = typeof sp.error === "string" ? sp.error : null;
+  // The link only carries a code; the words come from here, so a crafted link can't show its own text.
+  const error = typeof sp.error === "string" ? (SIGN_IN_ERRORS[sp.error] ?? SIGN_IN_ERRORS.failed) : null;
   const next = typeof sp.next === "string" ? sp.next : "/schedule";
   const personas = process.env.ENABLE_TEST_PERSONAS === "true";
   return (
