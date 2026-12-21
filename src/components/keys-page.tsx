@@ -230,7 +230,7 @@ export function KeysPage() {
                 ) : flags.length === 0 ? (
                   <div className="mt-1 flex items-center gap-1 text-[12px] text-ok"><CheckCircle2 size={13} /> Covered</div>
                 ) : flags.map((f) => (
-                  <div key={f.text} className="mt-1 flex items-start gap-1 text-[11.5px] text-bad"><AlertTriangle size={12} className="mt-0.5 shrink-0" />{f.text}</div>
+                  <div key={f.text} className="mt-1 flex items-start gap-1 text-[12px] text-bad"><AlertTriangle size={12} className="mt-0.5 shrink-0" />{f.text}</div>
                 ))}
               </div>
             ))}

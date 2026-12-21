@@ -1,7 +1,7 @@
 "use client";
 // Top bar: search centred; notifications bell and profile menu on the right.
 // Three columns (equal sides) keep the search in the middle; it shrinks on narrow screens.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as Dropdown from "@radix-ui/react-dropdown-menu";
@@ -16,10 +16,15 @@ import { cn } from "@/lib/cn";
 import { can, type OfficeKey, type Person, type ShiftTemplate, type Team } from "@/lib/types";
 import { fmtSeg } from "@/lib/time";
 
+const noSubscribe = () => () => {};
+/** Apple keyboards say ⌘ K; the server renders "Ctrl K" and the browser corrects it. */
+const useIsMac = () => useSyncExternalStore(noSubscribe, () => /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent), () => false);
+
 export function TopBar({ onMenu, menuOpen = false }: { onMenu?: () => void; menuOpen?: boolean } = {}) {
   const { me } = useApp();
   const notify = useNotificationPref(me.id);
   const [searchOpen, setSearchOpen] = useState(false);
+  const isMac = useIsMac();
 
   // Ctrl/⌘ K or "/" opens search from anywhere.
   useEffect(() => {
@@ -46,7 +51,7 @@ export function TopBar({ onMenu, menuOpen = false }: { onMenu?: () => void; menu
       >
         <Search size={14} className="shrink-0" />
         <span className="min-w-0 flex-1 truncate">Search people, keys, shifts…</span>
-        <kbd className="hidden shrink-0 rounded-md border border-line bg-surface-2 px-1.5 py-0.5 font-mono text-[10.5px] md:inline">Ctrl K</kbd>
+        <kbd className="hidden shrink-0 rounded-md border border-line bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] md:inline">{isMac ? "⌘K" : "Ctrl K"}</kbd>
       </button>
       <div className="flex items-center justify-end gap-1">
         <NotificationBell enabled={notify.enabled} />
@@ -96,7 +101,7 @@ function ProfileMenu({ notify }: { notify: ReturnType<typeof useNotificationPref
             {([["dark", "Dark", Moon], ["light", "Light", Sun]] as const).map(([v, label, Icon]) => (
               <button
                 key={v} role="radio" aria-checked={theme === v} onClick={() => setTheme(v)}
-                className={cn("press flex h-7 items-center justify-center gap-1.5 rounded-md text-[12px]", theme === v ? "bg-surface font-medium text-text shadow-sm" : "text-text-2 hover:text-text")}
+                className={cn("press flex h-7 items-center justify-center gap-1.5 rounded-md text-[12px]", theme === v ? "bg-surface text-text shadow-sm" : "text-text-2 hover:text-text")}
               >
                 <Icon size={13} /> {label}
               </button>
@@ -215,10 +220,11 @@ function SearchPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (v
   return (
     <Dialog.Root open={open} onOpenChange={(o) => { onOpenChange(o); if (!o) setQ(""); }}>
       <Dialog.Portal>
-        <Dialog.Overlay className="anim-overlay fixed inset-0 z-40 bg-black/50" />
+        {/* No animation: search is opened from the keyboard many times a day. */}
+        <Dialog.Overlay className="fixed inset-0 z-40 bg-black/50" />
         <Dialog.Content
           aria-describedby={undefined}
-          className="anim-pop fixed left-1/2 top-[12vh] z-50 w-[560px] max-w-[calc(100vw-32px)] -translate-x-1/2 overflow-hidden rounded-2xl border border-line bg-surface shadow-2xl outline-none"
+          className="fixed left-1/2 top-[12vh] z-50 w-[560px] max-w-[calc(100vw-32px)] -translate-x-1/2 overflow-hidden rounded-2xl border border-line bg-surface shadow-2xl outline-none"
         >
           <Dialog.Title className="sr-only">Search</Dialog.Title>
           <div className="flex items-center gap-2.5 border-b border-line px-4">
@@ -226,7 +232,7 @@ function SearchPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (v
             <input
               autoFocus value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKey}
               placeholder="Search people, keys, shifts and pages…"
-              className="h-12 flex-1 bg-transparent text-[14px] outline-none focus-visible:outline-none placeholder:text-text-3"
+              className="h-12 flex-1 bg-transparent text-[15px] outline-none focus-visible:outline-none placeholder:text-text-3"
               role="combobox" aria-expanded aria-controls="search-results" aria-activedescendant={results[idx] ? `sr-${results[idx].id}` : undefined}
             />
           </div>
@@ -253,7 +259,7 @@ function SearchPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (v
                       {r.alt && (
                         <button
                           onClick={(e) => { e.stopPropagation(); go(r.alt!.href); }}
-                          className="press flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] text-text-3 hover:bg-surface-2 hover:text-text"
+                          className="press hit hit-y flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] text-text-3 hover:bg-surface-2 hover:text-text"
                         >
                           <Pencil size={11} /> {r.alt.label}
                         </button>

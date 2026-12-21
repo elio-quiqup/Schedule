@@ -220,7 +220,7 @@ function AllTasks({
         </div>
       </div>
 
-      <div className="mt-3 flex min-h-7 flex-wrap items-center gap-x-3 gap-y-2 text-[11.5px] text-text-3">
+      <div className="mt-3 flex min-h-7 flex-wrap items-center gap-x-3 gap-y-2 text-[12px] text-text-3">
         <span>{!tasks ? "Loading tasks…" : filtered ? `${shown.length} of ${tasks.length} tasks` : `${tasks.length} ${tasks.length === 1 ? "task" : "tasks"}`}</span>
         {filtered && tasks && <button onClick={clear} className="press rounded text-text-2 underline decoration-line-strong underline-offset-2 hover:text-text">Clear filters</button>}
         {backlogLink}
@@ -319,7 +319,7 @@ function BacklogSheet({ onClose, tasks, error, loading, reload, people, mine, on
                         <Avatar person={who} size="sm" title={t.assignee_id && !who ? "Someone" : undefined} />
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-[13px] font-medium">{t.title}</span>
-                          <span className="block truncate text-[11.5px] text-text-3">
+                          <span className="block truncate text-[12px] text-text-3">
                             {t.assignee_id ? who?.display_name ?? "Someone" : "Open task"}
                             {t.status === "blocked" && t.blocked_reason ? ` · ${t.blocked_reason}` : ""}
                           </span>

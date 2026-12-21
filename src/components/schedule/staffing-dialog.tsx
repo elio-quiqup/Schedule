@@ -222,7 +222,7 @@ export function StaffingDialog({
           </tbody>
         </table>
       </div>
-      <p className="mt-3 text-[11.5px] text-text-3">
+      <p className="mt-3 text-[12px] text-text-3">
         Highlighted numbers differ from the team default for this week. Hover a highlighted cell to put it back. Blank means no limit.
       </p>
     </Sheet>

@@ -54,13 +54,16 @@ export function TeamStatusPage() {
   const platforms = (presence?.sources.length ?? 0) > 0;
   return (
     <div className="px-6 pb-12 pt-5">
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-[24px] font-semibold tracking-tight">Team status</h1>
-        <span className="text-[13px] text-text-3">
-          {platforms ? "Who's in, on a break or available on your connected platforms, against the published schedule." : "Check-in and check-out times against the published schedule."}
-        </span>
+      {/* Title and description share the left column, so the switch keeps its place on the right at any width. */}
+      <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
+        <div className="min-w-0 flex-1 basis-80">
+          <h1 className="text-[24px] font-semibold tracking-tight">Team status</h1>
+          <p className="mt-0.5 text-[13px] text-text-3">
+            {platforms ? "Who's in, on a break or available on your connected platforms, against the published schedule." : "Check-in and check-out times against the published schedule."}
+          </p>
+        </div>
         {!lead && (
-          <div className="ml-auto">
+          <div className="shrink-0">
             <Segmented size="sm" value={tab === "mine" ? "mine" : "today"} onChange={setTab} options={[
               { value: "today", label: <><Users size={13} /> Team</> },
               { value: "mine", label: <><CalendarDays size={13} /> My attendance</> },
@@ -68,10 +71,10 @@ export function TeamStatusPage() {
           </div>
         )}
         {lead && (
-          <div className="ml-auto">
+          <div className="shrink-0">
             <Segmented size="sm" value={tab} onChange={setTab} options={[
               { value: "today", label: <><Users size={13} /> Team</> },
-              { value: "requests", label: <><Inbox size={13} /> Requests{pending > 0 && <span className="ml-0.5 rounded-full bg-accent px-1.5 text-[10.5px] font-semibold leading-4 text-white">{pending}</span>}</> },
+              { value: "requests", label: <><Inbox size={13} /> Requests{pending > 0 && <span className="ml-0.5 rounded-full bg-accent px-1.5 text-[11px] font-semibold leading-4 text-white">{pending}</span>}</> },
               { value: "mine", label: <><CalendarDays size={13} /> My attendance</> },
             ]} />
           </div>
@@ -155,7 +158,9 @@ function TeamDay() {
     .filter((e) => filter === "all" || e.tile === filter || e.flags.some((f) => f.kind === filter))
     .filter((e) => !pick || date !== todayIn(tz) || matchesPick(statusOf(e.p!.id), pick))   // statuses are today only
     .filter((e) => !needle || e.p!.display_name.toLowerCase().includes(needle) || e.p!.full_name.toLowerCase().includes(needle))
+    // Attendance state first, then whoever is available on a platform, so they're at the top without scrolling.
     .sort((a, b) => STATE_ORDER.indexOf(a.state) - STATE_ORDER.indexOf(b.state)
+      || platformRank(statusOf(a.p!.id)) - platformRank(statusOf(b.p!.id))
       || (a.r.shift?.start ?? "~").localeCompare(b.r.shift?.start ?? "~")
       || a.p!.display_name.localeCompare(b.p!.display_name));
   // One section per team, in the teams' order; people without a team last.
@@ -171,7 +176,7 @@ function TeamDay() {
     { key: "all", label: "Everyone", icon: <Users size={13} /> },
     { key: "working", label: "Checked in", icon: <Clock3 size={13} />, tone: "text-ok" },
     { key: "on_break", label: "On break", icon: <Coffee size={13} />, tone: "text-accent" },
-    { key: "in_meeting", label: "In a meeting", icon: <Video size={13} />, tone: "text-sky-500" },
+    { key: "in_meeting", label: "In a meeting", icon: <Video size={13} />, tone: "text-info" },
     { key: "not_in", label: "Not checked in", icon: <LogIn size={13} />, tone: "text-warn" },
     { key: "absent", label: "No-show", icon: <AlertTriangle size={13} />, tone: "text-bad" },
     { key: "done", label: "Checked out", icon: <LogOut size={13} /> },
@@ -234,14 +239,14 @@ function TeamDay() {
               filter === t.key ? "border-accent/60 bg-accent/10" : "border-line bg-surface hover:border-line-strong")}>
             {loadingBoard
               ? <Skeleton className="h-[27.5px] w-8" />
-              : <div className="text-[22px] font-semibold leading-tight tabular-nums">{t.key === "all" ? evaluated.length : counts.get(t.key) ?? 0}</div>}
-            <div className={cn("mt-0.5 flex items-center gap-1 text-[11.5px] text-text-2", t.tone)}>{t.icon}{t.label}</div>
+              : <div className="text-[24px] font-semibold leading-tight tabular-nums">{t.key === "all" ? evaluated.length : counts.get(t.key) ?? 0}</div>}
+            <div className={cn("mt-0.5 flex items-center gap-1 text-[12px] text-text-2", t.tone)}>{t.icon}{t.label}</div>
           </button>
         ))}
       </div>
       {flagChips.some((c) => counts.get(c.key)) && (
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
-          <span className="text-[11.5px] text-text-3">Needs a look:</span>
+          <span className="text-[12px] text-text-3">Needs a look:</span>
           {flagChips.filter((c) => counts.get(c.key)).map((c) => (
             <button key={c.key} onClick={() => setFilter(filter === c.key ? "all" : c.key)} aria-pressed={filter === c.key}
               className={cn("press flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[12px]",
@@ -253,7 +258,7 @@ function TeamDay() {
         </div>
       )}
       {isToday && <PlatformBar board={presence} personIds={evaluated.map((e) => e.p!.id)} now={now} pick={pick} onPick={setPick} />}
-      <div className="mt-3 flex items-center text-[11.5px] text-text-3">
+      <div className="mt-3 flex items-center text-[12px] text-text-3">
         <span>{loadingBoard ? "Loading people…" : `${shown.length} of ${evaluated.length} people`}</span>
         <span className="ml-auto">Times in {tz}</span>
       </div>
@@ -290,7 +295,7 @@ function TeamDay() {
           </div>
           {groups.map((g) => (
             <div key={g.id || "none"}>
-              <div className={cn("flex items-center gap-2 border-b border-line bg-surface-2/60 px-4 py-1.5 text-[11.5px] font-semibold", listMin)}>
+              <div className={cn("flex items-center gap-2 border-b border-line bg-surface-2/60 px-4 py-1.5 text-[12px] font-semibold", listMin)}>
                 <span className="size-2 rounded-full" style={{ background: g.color }} />{g.name}<span className="font-normal text-text-3">{g.items.length}</span>
               </div>
               {g.items.map(({ r, p, state, flags, worked, breakUsed, meetingUsed }) => (
@@ -326,11 +331,17 @@ function TeamDay() {
           person={people.get(editing.person_id!) ?? { id: editing.person_id!, display_name: "Someone" }}
           date={date} tz={tz} shift={editing.shift} day={editing.day} breaks={editing.breaks} />
       )}
-      <p className="mt-3 text-[11.5px] text-text-3">
+      <p className="mt-3 text-[12px] text-text-3">
         Late after {settings.late_grace_min}m · early leave over {settings.early_leave_grace_min}m · break over by {settings.break_grace_min}m · missed check-out {fmtMins(settings.missed_out_after_min)} after the shift. Meetings count as work. Change the rules in Settings → Attendance rules.
       </p>
     </>
   );
+}
+
+const PLATFORM_ORDER = ["available", "busy", "away", "offline", "unknown"];
+/** Best status across platforms: available 0 … unknown 4; nothing matched 9. */
+function platformRank(statuses: PersonStatus[]) {
+  return Math.min(9, ...statuses.map((s) => (s.missing ? 9 : PLATFORM_ORDER.indexOf(s.tone))));
 }
 
 function cellText(cell: string | null | undefined) {
@@ -359,7 +370,7 @@ function PersonCard({ e, tz, nowMs, position, pending, onAdjust, statuses, task,
       <div className="flex items-start gap-3">
         <span className="grid size-9 shrink-0 place-items-center rounded-full text-[12px] font-semibold text-black/75" style={{ background: p!.color }}>{initials}</span>
         <div className="min-w-0 flex-1">
-          <div className="truncate text-[14px] font-semibold">{p!.display_name}</div>
+          <div className="truncate text-[15px] font-semibold">{p!.display_name}</div>
           <div className="truncate text-[12px] text-text-3">{position ?? "No position"}</div>
         </div>
         <span className={cn("shrink-0 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] font-medium", status.tone)}>{status.text}</span>
@@ -380,7 +391,7 @@ function PersonCard({ e, tz, nowMs, position, pending, onAdjust, statuses, task,
       </div>
 
       <div className="mt-3 flex flex-wrap gap-1">
-        {!day?.clock_in ? <span className="text-[11.5px] text-text-3">No attendance for this date</span> : <>
+        {!day?.clock_in ? <span className="text-[12px] text-text-3">No attendance for this date</span> : <>
           <Chip tone="ok">In {fmtClock(day.clock_in, tz)}</Chip>
           {segs.map((b) => (
             <Chip key={b.id} tone={isMeeting(b) ? "sky" : "accent"}>
@@ -412,7 +423,7 @@ function Mini({ label, value, sub }: { label: string; value: string; sub?: strin
 function Chip({ children, tone }: { children: React.ReactNode; tone?: "ok" | "accent" | "sky" }) {
   return (
     <span className={cn("whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] tabular-nums",
-      tone === "ok" ? "bg-ok/12 text-ok" : tone === "accent" ? "bg-accent/12 text-accent" : tone === "sky" ? "bg-sky-500/12 text-sky-500" : "bg-surface-2 text-text-2")}>
+      tone === "ok" ? "bg-ok/12 text-ok" : tone === "accent" ? "bg-accent/12 text-accent" : tone === "sky" ? "bg-info/12 text-info" : "bg-surface-2 text-text-2")}>
       {children}
     </span>
   );
@@ -516,7 +527,7 @@ function MyWeek() {
             })}
           </div>
         )}
-        <p className="mt-3 text-[11.5px] text-text-3">
+        <p className="mt-3 text-[12px] text-text-3">
           {exempt ? "Checking in is optional for your role. " : ""}
           {selfEdit ? "Forgot to check in or out? Click the day; your change is saved straight away."
             : `Forgot to check in or out? Click the day (last ${settings.correction_window_days} days) to fix it, and your lead approves it.`}
@@ -527,7 +538,7 @@ function MyWeek() {
         <Card title="Your requests" description="Times you asked to fix, newest first.">
           <div className="grid gap-1.5">
             {mine.map((c) => (
-              <div key={c.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-surface-2 px-3 py-2 text-[12.5px]">
+              <div key={c.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-surface-2 px-3 py-2 text-[13px]">
                 <span className="w-24 font-medium">{format(parseISO(c.date), "EEE d MMM")}</span>
                 <span className="tabular-nums text-text-2">{fmtClock(c.want_clock_in, tz)} – {fmtClock(c.want_clock_out, tz)}</span>
                 <span className="min-w-0 flex-1 truncate text-text-3">“{c.reason}”</span>

@@ -162,7 +162,7 @@ export function TaskReportView({ from, to, team, today, header }: ReportFrame) {
                 <span className="tabular-nums">{p.assigned}</span>
                 <span className="tabular-nums">{p.done}</span>
                 <span className={cn("tabular-nums", p.onTimePct !== null && p.onTimePct < 0.8 && "text-warn")}>
-                  {pct(p.onTimePct)}{p.withDue > 0 && <span className="text-[11.5px] text-text-3"> · {p.onTime}/{p.withDue}</span>}
+                  {pct(p.onTimePct)}{p.withDue > 0 && <span className="text-[12px] text-text-3"> · {p.onTime}/{p.withDue}</span>}
                 </span>
                 <Num n={p.unfinished} />
                 <span className="tabular-nums">{p.spentSec ? secs(p.spentSec) : "–"}</span>
@@ -219,7 +219,7 @@ export function TaskReportView({ from, to, team, today, header }: ReportFrame) {
                 <span className="font-medium">{format(parseISO(t.date), "EEE d MMM")}</span>
                 <span className="min-w-0">
                   <span className="block truncate">{t.title}</span>
-                  {t.status === "blocked" && t.blocked_reason && <span className="block truncate text-[11.5px] text-text-3">{t.blocked_reason}</span>}
+                  {t.status === "blocked" && t.blocked_reason && <span className="block truncate text-[12px] text-text-3">{t.blocked_reason}</span>}
                 </span>
                 <span><span className={cn("whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] font-medium", STATUS_TONE[t.status].chip)}>{STATUS_LABEL[t.status]}</span></span>
                 <span className="truncate">{t.assignee_id ? name(t.assignee_id) : <span className="text-text-3">Open task</span>}</span>
@@ -235,7 +235,7 @@ export function TaskReportView({ from, to, team, today, header }: ReportFrame) {
           </>
         )}
       </div>
-      <p className="mt-2 text-[11.5px] text-text-3">Removed tasks aren&rsquo;t counted. Point at an underlined column name to see how it&rsquo;s counted.</p>
+      <p className="mt-2 text-[12px] text-text-3">Removed tasks aren&rsquo;t counted. Point at an underlined column name to see how it&rsquo;s counted.</p>
     </div>
   );
 }

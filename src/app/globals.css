@@ -17,6 +17,8 @@
   --ok: #5cc98a;
   --warn: #f0b45a;
   --bad: #f07067;
+  --info: #4fb0ee;
+  --sick: #f0a094;
   --ring: rgb(139 147 255 / 0.55);
   --shadow-pop: 0 0 0 1px rgb(255 255 255 / 0.06), 0 12px 32px -8px rgb(0 0 0 / 0.6), 0 2px 6px rgb(0 0 0 / 0.35);
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
@@ -40,6 +42,8 @@
   --ok: #1f9d5b;
   --warn: #b7791f;
   --bad: #d4453b;
+  --info: #0a78bd;
+  --sick: #c2452e;
   --ring: rgb(79 91 213 / 0.45);
   --shadow-pop: 0 0 0 1px rgb(0 0 0 / 0.06), 0 12px 32px -8px rgb(0 0 0 / 0.18), 0 2px 6px rgb(0 0 0 / 0.06);
   --scroll-thumb: rgb(0 0 0 / 0.22);
@@ -62,11 +66,14 @@
   --color-ok: var(--ok);
   --color-warn: var(--warn);
   --color-bad: var(--bad);
+  --color-info: var(--info);
+  --color-sick: var(--sick);
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui;
   --font-mono: var(--font-geist-mono), ui-monospace;
 }
 
 html, body { background: var(--bg); color: var(--text); }
+h1, h2, h3 { text-wrap: balance; }
 body { font-family: var(--font-sans); font-feature-settings: "ss01", "cv11"; -webkit-font-smoothing: antialiased; }
 ::selection { background: var(--ring); }
 * { -webkit-tap-highlight-color: transparent; }
@@ -99,15 +106,22 @@ body { font-family: var(--font-sans); font-feature-settings: "ss01", "cv11"; -we
 @keyframes sheet-out { from { transform: none; opacity: 1; } to { transform: translateX(16px); opacity: 0; } }
 @keyframes rise { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @keyframes shake { 0%,100% { transform: none; } 20% { transform: translateX(-3px); } 40% { transform: translateX(3px); } 60% { transform: translateX(-2px); } 80% { transform: translateX(2px); } }
+/* Loading placeholders stay invisible for the first 200ms (they still hold their space). */
+@keyframes skeleton-show { from { visibility: hidden; } to { visibility: visible; } }
+.skeleton { animation: skeleton-show 0s 200ms both, pulse 2s cubic-bezier(0.4, 0, 0.6, 1) 200ms infinite; }
+
+/* A schedule cell that just changed: a short tint, no movement (cells change many times a day). */
+@keyframes changed-tint { from { background-color: color-mix(in oklab, var(--accent) 22%, transparent); } }
+.anim-changed { animation: changed-tint 600ms var(--ease-out); }
 @keyframes pulse-ring { 0% { box-shadow: 0 0 0 0 var(--ring); } 100% { box-shadow: 0 0 0 6px transparent; } }
 
 .anim-pop[data-state="open"], .anim-pop[data-state="delayed-open"] { animation: pop-in 160ms var(--ease-out); }
-.anim-pop[data-state="closed"] { animation: pop-out 110ms ease-in; }
+.anim-pop[data-state="closed"] { animation: pop-out 160ms var(--ease-out); }
 .anim-pop { transform-origin: var(--radix-context-menu-content-transform-origin, var(--radix-dropdown-menu-content-transform-origin, var(--radix-popover-content-transform-origin, var(--radix-tooltip-content-transform-origin, center)))); }
-.anim-overlay[data-state="open"] { animation: fade-in 200ms var(--ease-out); }
-.anim-overlay[data-state="closed"] { animation: fade-out 150ms ease-in; }
-.anim-sheet[data-state="open"] { animation: sheet-in 260ms var(--ease-out); }
-.anim-sheet[data-state="closed"] { animation: sheet-out 160ms ease-in; }
+.anim-overlay[data-state="open"] { animation: fade-in 160ms var(--ease-out); }
+.anim-overlay[data-state="closed"] { animation: fade-out 160ms var(--ease-out); }
+.anim-sheet[data-state="open"] { animation: sheet-in 160ms var(--ease-out); }
+.anim-sheet[data-state="closed"] { animation: sheet-out 160ms var(--ease-out); }
 .anim-rise { animation: rise 200ms var(--ease-out) both; } /* only for things that appear after an action */
 .anim-shake { animation: shake 300ms var(--ease-out); }
 
@@ -115,8 +129,20 @@ body { font-family: var(--font-sans); font-feature-settings: "ss01", "cv11"; -we
 .press:active:not(:disabled) { transform: scale(0.97); }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
+  *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
+  /* Endless loops (Live dots, loading placeholders, spinners) stay still instead of flickering. */
+  .animate-pulse, .animate-spin, .animate-ping, .skeleton { animation: none !important; }
 }
+
+/* Phones zoom into any field under 16px when it gets focus: keep fields at 16px there. */
+@media (max-width: 767px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="range"]), textarea, select { font-size: 16px !important; }
+}
+
+/* A bigger invisible hit area for small controls (about 40px), without changing how they look. */
+.hit { position: relative; }
+.hit::before { content: ""; position: absolute; inset: -8px; }
+.hit-y::before { inset: -6px 0; }
 
 /* Menu item shared look */
 .menu-item {

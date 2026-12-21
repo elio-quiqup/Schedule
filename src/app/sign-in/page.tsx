@@ -31,7 +31,7 @@ async function SignIn({ searchParams }: { searchParams: SP }) {
       <div className="w-full max-w-[360px]">
         <Logo />
         <h1 className="mt-10 text-[28px] font-semibold tracking-tight">Shifts, keys and attendance for Quiqup CS</h1>
-        <p className="mt-1.5 text-[14px] text-text-2">Sign in with your Quiqup Google account.</p>
+        <p className="mt-1.5 text-[15px] text-text-2">Sign in with your Quiqup Google account.</p>
         {error && (
           <p role="alert" className="anim-shake mt-5 rounded-xl border border-bad/30 bg-bad/10 px-3.5 py-2.5 text-[13px] text-bad">
             {error}

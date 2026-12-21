@@ -96,16 +96,16 @@ export function Shell({ me, workspaces, children }: { me: Me; workspaces: Worksp
     <AppContext.Provider value={ctx}>
       <div className="flex h-screen overflow-hidden">
         {narrow && menuOpen && (
-          <div className="fixed inset-0 z-40 bg-black/50" aria-hidden onClick={() => setMenuOpen(false)} />
+          <div className="fixed inset-0 z-40 animate-[fade-in_160ms_var(--ease-out)] bg-black/50" aria-hidden onClick={() => setMenuOpen(false)} />
         )}
         <aside
           id="app-menu"
           inert={narrow && !menuOpen}
           className={cn(
-            "flex shrink-0 flex-col border-r border-line bg-surface duration-300 [transition-timing-function:var(--ease-out)]",
+            "flex shrink-0 flex-col border-r border-line bg-surface duration-[160ms] [transition-timing-function:var(--ease-out)]",
             "max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-50 max-md:w-[264px] max-md:transition-transform",
             menuOpen ? "max-md:translate-x-0" : "max-md:-translate-x-full",
-            "md:transition-[width]", mini ? "md:w-[64px]" : "md:w-[232px]",
+            mini ? "md:w-[64px]" : "md:w-[232px]",   // collapses instantly: animating width re-lays out the page
           )}
         >
           <div className={cn("flex h-14 items-center px-4", mini ? "justify-center" : "justify-between")}>
@@ -119,7 +119,7 @@ export function Shell({ me, workspaces, children }: { me: Me; workspaces: Worksp
                 <button
                   aria-label={narrow ? "Close menu" : "Collapse sidebar"}
                   onClick={() => (narrow ? setMenuOpen(false) : setNav(true))}
-                  className="press grid size-7 place-items-center rounded-lg text-text-3 hover:bg-surface-2 hover:text-text"
+                  className="press hit grid size-7 place-items-center rounded-lg text-text-3 hover:bg-surface-2 hover:text-text"
                 >
                   {narrow ? <X size={16} /> : <PanelLeft size={16} />}
                 </button>
@@ -143,7 +143,7 @@ export function Shell({ me, workspaces, children }: { me: Me; workspaces: Worksp
                   title={mini ? label : undefined}
                   className={cn(
                     "press relative flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[13px]",
-                    active ? "bg-surface-3 font-medium text-text" : "text-text-2 hover:bg-surface-2 hover:text-text",
+                    active ? "bg-surface-3 text-text" : "text-text-2 hover:bg-surface-2 hover:text-text",
                     mini && "justify-center px-0",
                   )}
                 >
@@ -179,7 +179,7 @@ export function Shell({ me, workspaces, children }: { me: Me; workspaces: Worksp
               title={mini ? "Settings" : undefined}
               className={cn(
                 "press flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[13px]",
-                path.startsWith("/settings") ? "bg-surface-3 font-medium" : "text-text-2 hover:bg-surface-2 hover:text-text",
+                path.startsWith("/settings") ? "bg-surface-3 text-text" : "text-text-2 hover:bg-surface-2 hover:text-text",
                 mini && "justify-center px-0",
               )}
             >

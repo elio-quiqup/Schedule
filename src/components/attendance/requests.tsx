@@ -71,13 +71,13 @@ export function Requests() {
             <section key={it.id} className="rounded-2xl border border-line bg-surface p-4">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="grid size-7 place-items-center rounded-full text-[11px] font-semibold text-black/75" style={{ background: p?.color ?? "#888" }}>{p?.display_name[0] ?? "?"}</span>
-                <span className="text-[14px] font-semibold">{p?.display_name ?? "Someone"}</span>
+                <span className="text-[15px] font-semibold">{p?.display_name ?? "Someone"}</span>
                 <span className="text-[13px] text-text-2">· {format(parseISO(it.date), "EEEE d MMM")}</span>
                 {it.shift && <span className="text-[12px] text-text-3">· shift {t(it.shift.start)} – {t(it.shift.end)}</span>}
-                <span className="ml-auto text-[11.5px] text-text-3">asked {formatDistanceToNow(new Date(it.created_at), { addSuffix: true })}</span>
+                <span className="ml-auto text-[12px] text-text-3">asked {formatDistanceToNow(new Date(it.created_at), { addSuffix: true })}</span>
               </div>
 
-              <div className="mt-3 grid grid-cols-[auto_1fr_auto_1fr] items-center gap-x-3 gap-y-1.5 rounded-xl bg-surface-2 px-3 py-2.5 text-[12.5px]">
+              <div className="mt-3 grid grid-cols-[auto_1fr_auto_1fr] items-center gap-x-3 gap-y-1.5 rounded-xl bg-surface-2 px-3 py-2.5 text-[13px]">
                 <span className="text-text-3" /><span className="text-[11px] font-medium text-text-3">Now</span><span /><span className="text-[11px] font-medium text-text-3">Asked for</span>
                 <Line label="In" a={t(it.day?.clock_in)} b={t(it.want_clock_in)} changed={changed.in} />
                 <Line label="Out" a={t(it.day?.clock_out)} b={t(it.want_clock_out)} changed={changed.out} />
@@ -91,7 +91,7 @@ export function Requests() {
                   <Button size="sm" variant="primary" loading={busy === it.id + "y"} onClick={() => decide(it, true)}><Check size={14} /> Approve</Button>
                   <Button size="sm" onClick={() => { setRejecting(it); setNote(""); }}><X size={14} /> Reject</Button>
                   <Button size="sm" variant="ghost" onClick={() => setEditing(it)}><Pencil size={13} /> Edit the times instead</Button>
-                  {own && <span className="text-[11.5px] text-text-3">This is your own request.</span>}
+                  {own && <span className="text-[12px] text-text-3">This is your own request.</span>}
                 </div>
               ) : (
                 <p className="mt-2 text-[12px] text-text-3">

@@ -72,7 +72,7 @@ export function HomePage() {
 
       <TasksToday />
 
-      <Card className="mt-4" title="Your week" description="From the published schedule" actions={<Link href="/schedule" className="flex items-center gap-1 text-[12px] font-medium text-accent">Open schedule <ArrowRight size={13} /></Link>}>
+      <Card className="mt-4" title="Your week" description="From the published schedule" actions={<Link href="/schedule" className="hit flex items-center gap-1 rounded-md text-[12px] font-medium text-accent hover:underline hover:underline-offset-4">Open schedule <ArrowRight size={13} /></Link>}>
         {mine === null || !data ? (
           <Skeleton className="h-24" />
         ) : !published || mine.size === 0 ? (
@@ -139,7 +139,7 @@ function TasksToday() {
   return (
     <Card className="mt-4" title="Your tasks today"
       description={data && mine.length > 0 ? `${done} of ${mine.length} done` : undefined}
-      actions={<Link href="/tasks" className="flex items-center gap-1 text-[12px] font-medium text-accent">Go to Tasks <ArrowRight size={13} /></Link>}>
+      actions={<Link href="/tasks" className="hit flex items-center gap-1 rounded-md text-[12px] font-medium text-accent hover:underline hover:underline-offset-4">Go to Tasks <ArrowRight size={13} /></Link>}>
       {!data && error ? (
         <div className="flex flex-wrap items-center gap-3 text-[13px]">
           <span className="text-bad">Couldn&apos;t load your tasks: {error}</span>
@@ -172,10 +172,10 @@ function TaskRow({ task, actor, now, meId, current = false }: { task: Task; acto
     <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border px-3 py-2.5", current ? "border-accent/40 bg-accent/[0.06]" : "border-line")}>
       <div className="min-w-0 flex-1 basis-56">
         <div className="flex items-center gap-2">
-          {current && <span className="shrink-0 text-[11.5px] font-medium text-accent">{assisting ? "Assisting on" : "Working on"}</span>}
+          {current && <span className="shrink-0 text-[12px] font-medium text-accent">{assisting ? "Assisting on" : "Working on"}</span>}
           <span className="min-w-0 truncate text-[13px] font-medium" title={task.title}>{task.title}</span>
           {!current && task.status !== "todo" && <StatusChip status={task.status} />}
-          {!current && assisting && <span className="shrink-0 text-[11.5px] text-text-3">Assisting</span>}
+          {!current && assisting && <span className="shrink-0 text-[12px] text-text-3">Assisting</span>}
         </div>
         <TaskMeta task={task} now={now} reason className="mt-1" />
       </div>

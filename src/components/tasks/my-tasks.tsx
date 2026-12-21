@@ -194,7 +194,7 @@ function Timer({ task }: { task: Task }) {
   return (
     <div className="shrink-0 text-right">
       <div role="timer" aria-label="Time spent" className="text-[28px] font-semibold leading-none tabular-nums">{clock(worked)}</div>
-      <div className={cn("mt-1 text-[11.5px]", over ? "text-warn" : "text-text-3")}>
+      <div className={cn("mt-1 text-[12px]", over ? "text-warn" : "text-text-3")}>
         {task.est_minutes ? `${over ? "over the" : "of"} ${fmtDuration(task.est_minutes * 60)} estimate` : "time spent"}
       </div>
     </div>

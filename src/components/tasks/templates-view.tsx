@@ -218,7 +218,7 @@ function TemplatesCard({ ws, teams, people, skills, ready }: { ws: string; teams
                   )}
                 </div>
                 {g.items.length === 0 ? (
-                  <p className="rounded-xl border border-dashed border-line px-4 py-3 text-[12.5px] text-text-3">
+                  <p className="rounded-xl border border-dashed border-line px-4 py-3 text-[13px] text-text-3">
                     {all.some((t) => t.team_id === g.id) ? "Every template of this team is archived." : "No templates for this team yet."}
                   </p>
                 ) : (
@@ -235,7 +235,7 @@ function TemplatesCard({ ws, teams, people, skills, ready }: { ws: string; teams
                               {t.archived && <span className="shrink-0 text-[11px] text-text-3">Archived</span>}
                             </span>
                             {(sub || repeat) && (
-                              <span className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-[11.5px] text-text-3">
+                              <span className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-[12px] text-text-3">
                                 {sub && <span className="truncate">{sub}</span>}
                                 {repeat && <span className="flex min-w-0 items-center gap-1 text-text-2"><Repeat size={11} className="shrink-0" /><span className="truncate">{repeat}</span></span>}
                               </span>
@@ -334,7 +334,7 @@ function Editor({ d, set, teams, people, skills, onSubmit }: {
           <div className="grid gap-1.5">
             {d.checklist.map((s, i) => (
               <div key={i} className="flex items-center gap-1">
-                <span className="w-5 shrink-0 text-center text-[11.5px] tabular-nums text-text-3">{i + 1}</span>
+                <span className="w-5 shrink-0 text-center text-[12px] tabular-nums text-text-3">{i + 1}</span>
                 <Input value={s} maxLength={300} aria-label={`Step ${i + 1}`} placeholder="What to do"
                   autoFocus={i === d.checklist.length - 1 && s === ""} className="h-9"
                   onChange={(e) => step(i, e.target.value)}
@@ -419,7 +419,7 @@ function Editor({ d, set, teams, people, skills, onSubmit }: {
             </div>
           </>
         )}
-        <p className={cn("flex items-start gap-1.5 text-[12.5px]", repeats ? "text-text" : "text-text-3")} role="status">
+        <p className={cn("flex items-start gap-1.5 text-[13px]", repeats ? "text-text" : "text-text-3")} role="status">
           <Repeat size={13} className="mt-0.5 shrink-0 text-text-3" />
           <span>
             {summary ? `${summary}.` : "Does not repeat. Assign it by hand from Assign tasks."}
@@ -579,7 +579,7 @@ function PeopleSkillsCard({ ws, tz, teams, people, skills, ready }: {
         : !data || !skills || !ready ? <div className="grid gap-2">{Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-11 rounded-xl" />)}</div>
         : people.length === 0 ? <Empty title="Nobody here yet">Add people on the People page, then tag what they can do.</Empty>
         : live.length === 0 ? <Empty title="Add a skill first">Skills you add above show here, ready to tick for each person.</Empty>
-        : shown.length === 0 ? <p className="rounded-xl border border-dashed border-line p-6 text-center text-[12.5px] text-text-3">Nobody matches that search.</p>
+        : shown.length === 0 ? <p className="rounded-xl border border-dashed border-line p-6 text-center text-[13px] text-text-3">Nobody matches that search.</p>
         : (
           <div className="divide-y divide-line rounded-xl border border-line">
             {shown.map((p) => {
@@ -591,7 +591,7 @@ function PeopleSkillsCard({ ws, tz, teams, people, skills, ready }: {
                     <Avatar person={p} size="sm" />
                     <span className="min-w-0">
                       <span className="block truncate text-[13px] font-medium">{p.display_name}</span>
-                      <span className="block truncate text-[11.5px] text-text-3">{(p.team_id && teamById.get(p.team_id)?.name) || "No team"}</span>
+                      <span className="block truncate text-[12px] text-text-3">{(p.team_id && teamById.get(p.team_id)?.name) || "No team"}</span>
                     </span>
                   </span>
                   <span className="flex flex-wrap gap-1.5">

@@ -234,12 +234,12 @@ function PrefForm({ pref, onChange, templates, settings, disabled, allowedDays, 
   return (
     <div className="grid gap-6">
       <section className="grid gap-3">
-        <h3 className="text-[14px] font-semibold">Shift for the week</h3>
+        <h3 className="text-[15px] font-semibold">Shift for the week</h3>
         <Field label={`1st choice · ${req(settings.shift_choice_mode, 1)}`}>{shiftChips("shift_p1")}</Field>
         <Field label={`2nd choice · ${req(settings.shift_choice_mode, 2)}`}>{shiftChips("shift_p2")}</Field>
       </section>
       <section className="grid gap-3">
-        <h3 className="text-[14px] font-semibold">Day off</h3>
+        <h3 className="text-[15px] font-semibold">Day off</h3>
         {fixedDay && (
           <p className="-mt-1 rounded-xl bg-ok/10 px-3 py-2 text-[12px] text-ok">
             Your fixed day off this week is {format(parseISO(fixedDay), "EEEE d MMM")}. Pick your regular day off from the other days.
@@ -312,7 +312,7 @@ function TeamView({ data, settings }: { data: WorkspaceData; settings: PrefSetti
     <div className="grid gap-4">
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" variant="secondary" aria-label="Previous week" onClick={() => setWeek(iso(addDays(parseISO(week), -7)))}><ChevronLeft size={15} /></Button>
-        <span className="min-w-[150px] text-center text-[14px] font-medium">{format(parseISO(week), "d MMM")} – {format(addDays(parseISO(week), 6), "d MMM yyyy")}</span>
+        <span className="min-w-[150px] text-center text-[15px] font-medium">{format(parseISO(week), "d MMM")} – {format(addDays(parseISO(week), 6), "d MMM yyyy")}</span>
         <Button size="sm" variant="secondary" aria-label="Next week" onClick={() => setWeek(iso(addDays(parseISO(week), 7)))}><ChevronRight size={15} /></Button>
         <Select size="sm" ariaLabel="Team" value={team} onChange={setTeam} className="w-44" options={[{ value: "all", label: "All teams" }, ...data.teams.filter((t) => !t.archived).map((t) => ({ value: t.id, label: t.name, color: t.color }))]} />
         <span className={cn("rounded-md px-2 py-1 text-[12px] font-medium", win.state === "open" ? "bg-ok/12 text-ok" : "bg-surface-2 text-text-2")}>
@@ -475,7 +475,7 @@ function HistoryLine({ h }: { h: ResultRow }) {
       <span className={cn("ml-auto text-[13px] font-semibold tabular-nums", !h.counted ? "text-text-3 line-through" : Number(h.points) > 0 ? "text-warn" : "text-ok")}>
         {fmtPts(Number(h.points))}
       </span>
-      {!h.counted && <span className="text-[10.5px] text-text-3">not counted</span>}
+      {!h.counted && <span className="text-[11px] text-text-3">not counted</span>}
     </div>
   );
 }
@@ -555,8 +555,8 @@ export function PreferencesPanel({ week, data, settings }: { week: string; data:
   return (
     <section className="mt-4 overflow-hidden rounded-2xl border border-line bg-surface">
       <button onClick={toggle} aria-expanded={open} className="press flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 text-left hover:bg-surface-2/50">
-        <span className="text-[13.5px] font-semibold">Your preferences</span>
-        <span className="text-[12.5px] text-text-3">{format(parseISO(week), "d MMM")} – {format(addDays(parseISO(week), 6), "d MMM")}</span>
+        <span className="text-[13px] font-semibold">Your preferences</span>
+        <span className="text-[13px] text-text-3">{format(parseISO(week), "d MMM")} – {format(addDays(parseISO(week), 6), "d MMM")}</span>
         <span className={cn("rounded-md px-1.5 py-0.5 text-[11px] font-medium", chip.tone)}>{chip.text}</span>
         {!open && summary && <span className="truncate text-[12px] text-text-2">{summary}</span>}
         <ChevronRight size={15} className={cn("ml-auto text-text-3 transition-transform", open && "rotate-90")} />
@@ -566,7 +566,7 @@ export function PreferencesPanel({ week, data, settings }: { week: string; data:
           {!pref ? <Skeleton className="h-40" /> : (
             <>
               {locked && (
-                <p className="mb-3 flex items-center gap-2 rounded-xl bg-surface-2 px-3 py-2 text-[12.5px] text-text-2">
+                <p className="mb-3 flex items-center gap-2 rounded-xl bg-surface-2 px-3 py-2 text-[13px] text-text-2">
                   <Lock size={13} /> {win.state === "soon" ? `You can submit from ${format(win.opens, "EEEE d MMM")}.` : "Submissions for this week are closed. Ask your team lead if something changed."}
                 </p>
               )}

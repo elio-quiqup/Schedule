@@ -310,7 +310,7 @@ function AttendanceReport({ from, to, team, today, header }: ReportFrame) {
           </>
         )}
       </div>
-      <p className="mt-2 text-[11.5px] text-text-3">Point at an underlined column name to see how it&rsquo;s counted.</p>
+      <p className="mt-2 text-[12px] text-text-3">Point at an underlined column name to see how it&rsquo;s counted.</p>
     </div>
   );
 }
@@ -320,15 +320,15 @@ const FLAG: Record<string, string> = { late: "Late", early: "Left early", missed
 export function Tile({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: "warn" }) {
   return (
     <div className="rounded-2xl border border-line bg-surface px-4 py-3">
-      <div className="text-[11.5px] text-text-3">{label}</div>
-      <div className={cn("mt-0.5 text-[22px] font-semibold tabular-nums", tone === "warn" && "text-warn")}>{value}</div>
-      {sub && <div className="text-[11.5px] text-text-3">{sub}</div>}
+      <div className="text-[12px] text-text-3">{label}</div>
+      <div className={cn("mt-0.5 text-[24px] font-semibold tabular-nums", tone === "warn" && "text-warn")}>{value}</div>
+      {sub && <div className="text-[12px] text-text-3">{sub}</div>}
     </div>
   );
 }
 export function Num({ n, sub, bad }: { n: number; sub?: string; bad?: boolean }) {
   if (!n) return <span className="text-text-3">–</span>;
-  return <span className="tabular-nums"><span className={bad ? "text-bad" : "text-warn"}>{n}</span>{sub && <span className="text-[11.5px] text-text-3"> · {sub}</span>}</span>;
+  return <span className="tabular-nums"><span className={bad ? "text-bad" : "text-warn"}>{n}</span>{sub && <span className="text-[12px] text-text-3"> · {sub}</span>}</span>;
 }
 export function Chip({ children, bad, muted }: { children: React.ReactNode; bad?: boolean; muted?: boolean }) {
   return <span className={cn("whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] font-medium", bad ? "bg-bad/12 text-bad" : muted ? "bg-surface-3 text-text-2" : "bg-warn/12 text-warn")}>{children}</span>;

@@ -40,7 +40,7 @@ export function SettingsPage() {
   useEffect(() => { const t = params.get("tab"); if (t) setTab(t); }, [params]);
 
   if (!allowed.length) {
-    return <div className="p-10 text-[14px] text-text-2">You don&apos;t have access to settings. Ask your team lead if you need something changed.</div>;
+    return <div className="p-10 text-[15px] text-text-2">You don&apos;t have access to settings. Ask your team lead if you need something changed.</div>;
   }
   const go = (id: string) => { setTab(id); router.replace(`/settings?tab=${id}`, { scroll: false }); };
 

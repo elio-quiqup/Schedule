@@ -142,7 +142,7 @@ export function RecurringDialog({ open, onOpenChange, workspaceId, data, people,
                 const on = d.days.includes(wd);
                 return (
                   <button key={wd} onClick={() => set({ days: on ? d.days.filter((x) => x !== wd) : [...d.days, wd] })} aria-pressed={on}
-                    className={cn("press h-8 min-w-[46px] rounded-lg border px-2 text-[12.5px] font-medium",
+                    className={cn("press h-8 min-w-[46px] rounded-lg border px-2 text-[13px] font-medium",
                       on ? "border-accent/60 bg-accent/15 text-text" : "border-line bg-surface-2 text-text-2 hover:border-line-strong")}>
                     {WEEKDAY_SHORT[wd]}
                   </button>
@@ -204,7 +204,7 @@ export function RecurringDialog({ open, onOpenChange, workspaceId, data, people,
               </button>
             </DatePicker>
           </Field>
-          <label className="flex items-start gap-3 rounded-xl bg-surface-2 px-3 py-2.5 text-[12.5px]">
+          <label className="flex items-start gap-3 rounded-xl bg-surface-2 px-3 py-2.5 text-[13px]">
             <Switch checked={e.remove} onChange={(v) => setEnding({ ...e, remove: v })} label="Remove placed shifts" />
             <span>
               <span className="block font-medium">Also remove the shifts it already placed after that day</span>
@@ -254,7 +254,7 @@ export function RecurringDialog({ open, onOpenChange, workspaceId, data, people,
           })}
         </div>
       )}
-      {ended > 0 && <p className="mt-2 text-[11.5px] text-text-3">{ended} ended rule{ended === 1 ? "" : "s"} not shown.</p>}
+      {ended > 0 && <p className="mt-2 text-[12px] text-text-3">{ended} ended rule{ended === 1 ? "" : "s"} not shown.</p>}
     </Modal>
   );
 }

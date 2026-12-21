@@ -764,7 +764,7 @@ export function ScheduleBoard() {
               </Dropdown.Content>
             </Dropdown.Portal>
           </Dropdown.Root>
-          <div className={cn("flex h-9 items-center overflow-hidden rounded-xl border border-line bg-surface transition-[width] duration-300 [transition-timing-function:var(--ease-out)]", searchOpen || query ? "w-56" : "w-9")}>
+          <div className={cn("flex h-9 items-center overflow-hidden rounded-xl border border-line bg-surface", searchOpen || query ? "w-56" : "w-9")}>
             <button aria-label="Search people" onClick={() => setSearchOpen((v) => !v)} className="grid size-9 shrink-0 place-items-center text-text-3 hover:text-text">
               <Search size={14} />
             </button>
@@ -834,7 +834,7 @@ export function ScheduleBoard() {
                       aria-pressed={showPoints}
                       aria-label={showPoints ? "Hide owed points" : "Show owed points"}
                       title={showPoints ? "Hide owed points" : "Show owed points (only planners see them)"}
-                      className={cn("press ml-auto grid size-6 place-items-center rounded-md hover:bg-surface-2 hover:text-text", showPoints && "text-accent")}
+                      className={cn("press hit ml-auto grid size-6 place-items-center rounded-md hover:bg-surface-2 hover:text-text", showPoints && "text-accent")}
                     >
                       {showPoints ? <Eye size={14} /> : <EyeOff size={14} />}
                     </button>
@@ -870,7 +870,7 @@ export function ScheduleBoard() {
                         <Tooltip.Trigger asChild>
                           <div
                             className={cn(
-                              "mt-1.5 w-fit cursor-default whitespace-nowrap rounded-md px-1.5 py-0.5 text-[10.5px] font-medium",
+                              "mt-1.5 w-fit cursor-default whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] font-medium",
                               st.underCount ? "bg-bad/15 text-bad" : st.lines.length ? "bg-ok/12 text-ok" : "bg-surface-2 text-text-3",
                             )}
                           >
@@ -951,7 +951,7 @@ export function ScheduleBoard() {
                               const moved = pt.after != null && Math.abs(pt.after - pt.now) >= 0.05;
                               return (
                                 <span
-                                  className="ml-auto shrink-0 rounded-md bg-surface-2 px-1.5 py-0.5 text-[10.5px] font-medium tabular-nums text-text-2"
+                                  className="ml-auto shrink-0 rounded-md bg-surface-2 px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-text-2"
                                   title={`Owed points: ${fmt(pt.now)} going into this week${pt.after != null ? `, ${fmt(pt.after)} if this draft is published` : " (no preferences this week)"}. Higher = served first.`}
                                 >
                                   {fmt(pt.now)}{moved && <> → <span className={pt.after! > pt.now ? "text-warn" : "text-ok"}>{fmt(pt.after!)}</span></>}
@@ -990,7 +990,7 @@ export function ScheduleBoard() {
                                 {fixedOff.has(k) && (
                                   <span
                                     title={a?.kind === "shift" ? "Fixed day off, but a shift is placed here" : "Fixed day off"}
-                                    className={cn("pointer-events-none absolute right-1 top-0.5 z-[2] flex items-center gap-0.5 rounded px-1 text-[9.5px] font-semibold leading-[14px]",
+                                    className={cn("pointer-events-none absolute right-1 top-0.5 z-[2] flex items-center gap-0.5 rounded px-1 text-[10px] font-semibold leading-[14px]",
                                       a?.kind === "shift" ? "bg-bad text-white" : "bg-ok/20 text-ok")}
                                   >
                                     {a?.kind === "shift" ? <AlertTriangle size={9} /> : <CalendarCheck2 size={9} />} Fixed
@@ -1320,7 +1320,7 @@ function PrefLine({ pref, loading, templates }: { pref: Preference | undefined; 
   ].filter(Boolean).join("\n");
   if (!shift && !line2) return <span className="block truncate text-[11px] text-accent" title={full}>Submitted, no picks</span>;
   return (
-    <span className="block text-[10.5px] leading-[1.25] text-accent" title={full}>
+    <span className="block text-[11px] leading-[1.25] text-accent" title={full}>
       {shift && <span className="block truncate">{shift}</span>}
       {line2 && <span className="block truncate">{line2}</span>}
     </span>
@@ -1338,7 +1338,7 @@ function SelectionDock({ count, templates, data, canPaste, onTemplate, onKind, o
 }) {
   const cats = data.categories.filter((c) => !c.archived);
   const loose = templates.filter((t) => !t.category_id || !cats.some((c) => c.id === t.category_id));
-  const btn = "press flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] font-medium text-text-2 hover:bg-surface-3 hover:text-text disabled:pointer-events-none disabled:opacity-40";
+  const btn = "press flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium text-text-2 hover:bg-surface-3 hover:text-text disabled:pointer-events-none disabled:opacity-40";
   const item = (t: (typeof templates)[number]) => (
     <Dropdown.Item key={t.id} className="menu-item" onSelect={() => onTemplate(t.id)}>
       <span className="size-2 rounded-full" style={{ background: t.color }} />{t.code ? `${t.code} · ` : ""}{t.name}
@@ -1347,7 +1347,7 @@ function SelectionDock({ count, templates, data, canPaste, onTemplate, onKind, o
   return (
     <div data-keep-selection className="anim-rise fixed inset-x-0 bottom-5 z-40 flex justify-center px-4 pointer-events-none">
       <div role="toolbar" aria-label="Selection actions" className="pointer-events-auto flex flex-wrap items-center gap-0.5 rounded-2xl border border-line-strong bg-surface p-1.5 shadow-[0_12px_40px_rgb(0_0_0/0.35)]">
-        <span className="px-2.5 text-[12.5px] font-semibold tabular-nums">{count} selected</span>
+        <span className="px-2.5 text-[13px] font-semibold tabular-nums">{count} selected</span>
         <span className="mx-1 h-5 w-px bg-line" />
         <Dropdown.Root>
           <Dropdown.Trigger asChild><button className={btn}><Clock3 size={14} /> Set shift <ChevronDown size={13} className="text-text-3" /></button></Dropdown.Trigger>

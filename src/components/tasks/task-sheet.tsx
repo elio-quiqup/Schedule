@@ -202,7 +202,7 @@ function StateLine({
         <p title={exactTime(task.status_since, tz)}>{main}</p>
         {note && <p className="mt-0.5 text-[12px] text-warn">{note}</p>}
         {task.status === "blocked" && task.blocked_reason && (
-          <p className="mt-1.5 whitespace-pre-wrap break-words rounded-xl bg-bad/10 px-3 py-2 text-[12.5px] text-bad">
+          <p className="mt-1.5 whitespace-pre-wrap break-words rounded-xl bg-bad/10 px-3 py-2 text-[13px] text-bad">
             <span className="font-medium">What is blocking it:</span> {task.blocked_reason}
           </p>
         )}
@@ -492,7 +492,7 @@ function Comments({
   return (
     <Section title="Comments" aside={comments.length > 0 && <span className="text-[12px] tabular-nums text-text-3">{comments.length}</span>}>
       {comments.length === 0 ? (
-        <p className="text-[12.5px] text-text-3">No comments yet. Ask a question or leave a note for the team.</p>
+        <p className="text-[13px] text-text-3">No comments yet. Ask a question or leave a note for the team.</p>
       ) : (
         <ul className="grid gap-3">
           {comments.map((c) => {
@@ -537,13 +537,13 @@ function History({
   return (
     <Section title="History">
       {events.length === 0 ? (
-        <p className="text-[12.5px] text-text-3">Nothing has happened on this task yet.</p>
+        <p className="text-[13px] text-text-3">Nothing has happened on this task yet.</p>
       ) : (
         <ul className="grid gap-2">
           {shown.map((e) => (
-            <li key={e.id} className="flex items-baseline gap-3 text-[12.5px]">
+            <li key={e.id} className="flex items-baseline gap-3 text-[13px]">
               <span className="min-w-0 flex-1 break-words text-text-2">{describeEvent(e, name)}</span>
-              <span className="shrink-0 whitespace-nowrap text-[11.5px] tabular-nums text-text-3" title={exactTime(e.at, tz)}>{ago(e.at, now)}</span>
+              <span className="shrink-0 whitespace-nowrap text-[12px] tabular-nums text-text-3" title={exactTime(e.at, tz)}>{ago(e.at, now)}</span>
             </li>
           ))}
         </ul>

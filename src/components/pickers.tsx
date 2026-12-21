@@ -137,7 +137,7 @@ export function TimeInput({
             onBlur={commit}
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commit(); } }}
             className={cn("h-full w-full min-w-0 bg-transparent tabular-nums text-text outline-none placeholder:text-text-3",
-              size === "md" ? "px-3 text-[13px]" : "px-2.5 text-[12.5px]")}
+              size === "md" ? "px-3 text-[13px]" : "px-2.5 text-[13px]")}
           />
           <Popover.Trigger asChild>
             <button type="button" aria-label="Pick a time" disabled={disabled}
@@ -165,7 +165,7 @@ export function TimeInput({
                     data-default={v === col.def}
                     onClick={() => col.set(v)}
                     className={cn(
-                      "press block h-8 w-full rounded-lg text-[12.5px] tabular-nums",
+                      "press block h-8 w-full rounded-lg text-[13px] tabular-nums",
                       v === col.on ? "bg-accent font-semibold text-accent-ink" : "text-text hover:bg-surface-3",
                     )}
                   >
@@ -210,7 +210,7 @@ export function DatePicker({
             <button type="button" aria-label="Next month" onClick={() => setMonth(addMonths(month, 1))} className="press grid size-7 place-items-center rounded-lg text-text-2 hover:bg-surface-3"><ChevronRight size={15} /></button>
           </div>
           <div className="grid grid-cols-7 gap-0.5 text-center">
-            {["M", "T", "W", "T", "F", "S", "S"].map((d, i) => <span key={i} className="py-1 text-[10.5px] font-medium text-text-3">{d}</span>)}
+            {["M", "T", "W", "T", "F", "S", "S"].map((d, i) => <span key={i} className="py-1 text-[11px] font-medium text-text-3">{d}</span>)}
             {cells.map((d) => {
               const on = selected && isSameDay(d, selected);
               return (
@@ -218,7 +218,7 @@ export function DatePicker({
                   key={d.toISOString()}
                   onClick={() => { onChange(format(d, "yyyy-MM-dd")); setOpen(false); }}
                   className={cn(
-                    "press grid h-8 place-items-center rounded-lg text-[12.5px] tabular-nums",
+                    "press grid h-8 place-items-center rounded-lg text-[13px] tabular-nums",
                     on ? "bg-accent font-semibold text-accent-ink" : "hover:bg-surface-3",
                     !on && !isSameMonth(d, month) && "text-text-3",
                     !on && isSameDay(d, today) && "font-semibold text-accent",

@@ -108,7 +108,7 @@ export function IntegrationsSection() {
                 </div>
                 <h3 className="mt-4 text-[15px] font-semibold">{p.name}</h3>
                 <p className="text-[12px] text-text-3">{p.category}</p>
-                <p className="mt-2 flex-1 text-[12.5px] leading-relaxed text-text-2">{p.what}</p>
+                <p className="mt-2 flex-1 text-[13px] leading-relaxed text-text-2">{p.what}</p>
                 <div className="mt-5 flex items-center justify-between border-t border-line pt-3 text-[12px]">
                   <span className="text-text-3">{row ? (row.enabled ? `Updated ${ago(row.last_sync_at)}` : "Turned off") : "Not set up yet"}</span>
                   <span className="flex items-center gap-1 font-medium text-accent">
@@ -186,7 +186,7 @@ function ProviderPage({ provider, row, onBack, onChanged }: { provider: Provider
 
   return (
     <div className="grid max-w-[960px] gap-5">
-      <button onClick={onBack} className="press -ml-1 flex w-fit items-center gap-1.5 rounded-lg px-1 py-0.5 text-[12.5px] text-text-2 hover:text-text">
+      <button onClick={onBack} className="press -ml-1 flex w-fit items-center gap-1.5 rounded-lg px-1 py-0.5 text-[13px] text-text-2 hover:text-text">
         <ArrowLeft size={14} /> Integrations
       </button>
 
@@ -200,7 +200,7 @@ function ProviderPage({ provider, row, onBack, onChanged }: { provider: Provider
           <p className="mt-0.5 text-[13px] text-text-3">{provider.category} · {provider.what}</p>
         </div>
         {row && (
-          <label className="flex shrink-0 items-center gap-2.5 rounded-xl border border-line bg-surface px-3 py-2 text-[12.5px] text-text-2">
+          <label className="flex shrink-0 items-center gap-2.5 rounded-xl border border-line bg-surface px-3 py-2 text-[13px] text-text-2">
             Show on Team status
             <Switch checked={row.enabled} onChange={(v) => !toggling && toggle(v)} label={`Show ${provider.name} statuses`} />
           </label>
@@ -208,7 +208,7 @@ function ProviderPage({ provider, row, onBack, onChanged }: { provider: Provider
       </header>
 
       {row && (
-        <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl px-3.5 py-2.5 text-[12.5px]",
+        <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl px-3.5 py-2.5 text-[13px]",
           row.health === "auth_failed" ? "bg-bad/10 text-bad" : row.health === "ok" || row.health === "unknown" ? "bg-surface-2 text-text-2" : "bg-warn/10 text-warn")}>
           {row.health === "ok" ? <CheckCircle2 size={14} className="text-ok" /> : row.health === "unknown" ? null : <AlertTriangle size={14} />}
           <span>
@@ -235,7 +235,7 @@ function ProviderPage({ provider, row, onBack, onChanged }: { provider: Provider
           </div>
 
           {problem && (
-            <p role="alert" className="mt-4 flex items-start gap-2 rounded-xl bg-bad/10 px-3 py-2 text-[12.5px] text-bad">
+            <p role="alert" className="mt-4 flex items-start gap-2 rounded-xl bg-bad/10 px-3 py-2 text-[13px] text-bad">
               <AlertTriangle size={14} className="mt-0.5 shrink-0" />
               <span>{problem}</span>
             </p>
@@ -253,7 +253,7 @@ function ProviderPage({ provider, row, onBack, onChanged }: { provider: Provider
           <h3 className="text-[13px] font-semibold">Where to find these</h3>
           <ol className="mt-3 grid gap-2.5">
             {provider.steps.map((s, i) => (
-              <li key={i} className="flex gap-2.5 text-[12.5px] leading-relaxed text-text-2">
+              <li key={i} className="flex gap-2.5 text-[13px] leading-relaxed text-text-2">
                 <span className="grid size-5 shrink-0 place-items-center rounded-full bg-surface-3 text-[11px] font-medium text-text-2">{i + 1}</span>
                 <span>{s}</span>
               </li>
@@ -356,7 +356,7 @@ function AgentMatcher({ integration, providerName, onChanged }: { integration: I
             </div>
           </div>
           {agents === null ? <Skeleton className="h-32" /> : shown.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-line p-6 text-center text-[12.5px] text-text-3">
+            <p className="rounded-xl border border-dashed border-line p-6 text-center text-[13px] text-text-3">
               {view === "matched" ? "No one is matched yet. Look in Unmatched." : "Nothing here."}
             </p>
           ) : (
@@ -368,7 +368,7 @@ function AgentMatcher({ integration, providerName, onChanged }: { integration: I
                   <div key={a.external_id} className="grid grid-cols-[1.4fr_0.9fr_1.4fr] items-center gap-3 border-b border-line px-3 py-2 text-[13px] last:border-b-0">
                     <span className="min-w-0">
                       <span className="block truncate font-medium">{a.name ?? "No name"}</span>
-                      <span className="block truncate text-[11.5px] text-text-3">{a.email ?? "No email"}</span>
+                      <span className="block truncate text-[12px] text-text-3">{a.email ?? "No email"}</span>
                     </span>
                     <span><span className={cn("whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] font-medium", TONE_CLASS[a.status_tone].chip)}>{a.status_label}</span></span>
                     <span className="flex min-w-0 items-center gap-2">

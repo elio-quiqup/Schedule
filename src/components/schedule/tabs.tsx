@@ -25,7 +25,7 @@ export function ScheduleTabs({ current }: { current: ScheduleTab }) {
           href={t.id === "week" ? "/schedule" : `/schedule?tab=${t.id}`}
           aria-current={current === t.id ? "page" : undefined}
           className={cn(
-            "press flex h-7 items-center gap-1.5 rounded-lg px-3 text-[12.5px] font-medium",
+            "press flex h-7 items-center gap-1.5 rounded-lg px-3 text-[13px] font-medium",
             current === t.id ? "bg-surface text-text shadow-sm" : "text-text-2 hover:text-text",
           )}
         >

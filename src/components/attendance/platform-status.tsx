@@ -194,7 +194,7 @@ export function TeamPlatforms({ board, tasks, people, teams, positions, now, loa
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[13px] font-medium">{p.display_name}</span>
-                      <span className="block truncate text-[11.5px] text-text-3">{(p.position_id && positions.get(p.position_id)) || "No position"}</span>
+                      <span className="block truncate text-[12px] text-text-3">{(p.position_id && positions.get(p.position_id)) || "No position"}</span>
                       <WorkingOn row={task} count={count} now={now} compact hideAttendance className="mt-1" />
                     </span>
                     <PlatformChips statuses={statuses} now={now} stacked className="max-w-[50%]" />

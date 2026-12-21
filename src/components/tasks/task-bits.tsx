@@ -97,7 +97,7 @@ export function personName(
   return p?.display_name ?? fallback;
 }
 
-const AVATAR = { md: "size-9 text-[12px]", sm: "size-6 text-[10px]", xs: "size-5 text-[9.5px]" } as const;
+const AVATAR = { md: "size-9 text-[12px]", sm: "size-6 text-[10px]", xs: "size-5 text-[10px]" } as const;
 export function Avatar({
   person, size = "md", title, className,
 }: { person: { display_name: string; color: string } | null | undefined; size?: keyof typeof AVATAR; title?: string; className?: string }) {
@@ -125,7 +125,7 @@ export function PriorityFlag({
   if (priority === "normal" && !always) return null;
   return (
     <span title={label ? undefined : `${PRIORITY_LABEL[priority]} priority`}
-      className={cn("inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11.5px] font-medium", PRIORITY_TONE[priority].text, className)}>
+      className={cn("inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[12px] font-medium", PRIORITY_TONE[priority].text, className)}>
       <Flag size={11} aria-hidden />
       {label ? PRIORITY_LABEL[priority] : <span className="sr-only">{PRIORITY_LABEL[priority]} priority</span>}
     </span>
@@ -152,7 +152,7 @@ export function TaskMeta({
   const showTime = worked >= 60 || running || !!est;
   if (!task.due_at && !task.checklist_total && !task.comments && !showTime && !why) return null;
   return (
-    <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-text-3", className)}>
+    <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-text-3", className)}>
       {task.due_at && (
         <span className={cn("flex items-center gap-1 whitespace-nowrap tabular-nums", overdue && "font-medium text-bad")}>
           {overdue ? <AlertTriangle size={11} aria-hidden /> : <Clock3 size={11} aria-hidden />}

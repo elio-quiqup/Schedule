@@ -20,8 +20,9 @@ export const Button = forwardRef<HTMLButtonElement, BtnProps>(function Button(
     <button
       ref={ref}
       disabled={disabled || loading}
+      aria-busy={loading || undefined}
       className={cn(
-        "press inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl font-medium whitespace-nowrap disabled:opacity-50",
+        "press relative inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl font-medium whitespace-nowrap disabled:opacity-50",
         size === "sm" ? "h-8 px-3 text-[12px]" : "h-10 px-4 text-[13px]",
         variant === "primary" && "bg-text text-bg hover:opacity-90",
         variant === "secondary" && "border border-line bg-surface-2 hover:border-line-strong hover:bg-surface-3",
@@ -31,8 +32,9 @@ export const Button = forwardRef<HTMLButtonElement, BtnProps>(function Button(
       )}
       {...rest}
     >
-      {loading && <Loader2 size={14} className="animate-spin" />}
-      {children}
+      {/* The spinner sits over the label, so the button keeps its width while saving. */}
+      <span className={cn("inline-flex items-center justify-center gap-1.5", loading && "invisible")}>{children}</span>
+      {loading && <span className="absolute inset-0 grid place-items-center"><Loader2 size={14} className="animate-spin" /></span>}
     </button>
   );
 });
@@ -101,7 +103,7 @@ export function Segmented<T extends string>({
           onClick={() => onChange(o.value)}
           className={cn(
             "press flex items-center gap-1.5 rounded-lg font-medium",
-            size === "sm" ? "h-7 px-2.5 text-[12px]" : "h-8 px-3 text-[13px]",
+            size === "sm" ? "hit hit-y h-7 px-2.5 text-[12px]" : "h-8 px-3 text-[13px]",
             value === o.value ? "bg-surface-3 text-text shadow-[0_1px_2px_rgb(0_0_0/0.3)]" : "text-text-2 hover:text-text",
           )}
         >
@@ -136,7 +138,7 @@ export function ColorPicker({ value, onChange }: { value: string; onChange: (v: 
                 key={c}
                 aria-label={c}
                 onClick={() => { onChange(c); setOpen(false); }}
-                className="press grid size-5 place-items-center rounded-full"
+                className="press hit grid size-5 place-items-center rounded-full"
                 style={{ background: c }}
               >
                 {c === value && <Check size={11} className="text-black/70" />}
@@ -170,7 +172,7 @@ export function Sheet({
         >
           <div className="flex items-start justify-between gap-3 px-5 pb-3 pt-4">
             <div className="min-w-0">
-              <Dialog.Title className="truncate text-[16px] font-semibold">{title}</Dialog.Title>
+              <Dialog.Title className="truncate text-[15px] font-semibold">{title}</Dialog.Title>
               {subtitle && <Dialog.Description className="mt-0.5 text-[12px] text-text-3">{subtitle}</Dialog.Description>}
             </div>
             <Dialog.Close aria-label="Close" className="press grid size-8 place-items-center rounded-lg text-text-3 hover:bg-surface-2 hover:text-text">
@@ -195,7 +197,7 @@ export function Modal({
       <Dialog.Portal>
         <Dialog.Overlay className="anim-overlay fixed inset-0 z-40 bg-black/50" />
         <Dialog.Content className="anim-pop fixed left-1/2 top-1/2 z-50 w-[440px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-line bg-surface p-5 shadow-2xl outline-none [transform-origin:center]">
-          <Dialog.Title className="text-[16px] font-semibold">{title}</Dialog.Title>
+          <Dialog.Title className="text-[15px] font-semibold">{title}</Dialog.Title>
           {description && <Dialog.Description className="mt-1 text-[13px] text-text-2">{description}</Dialog.Description>}
           {children && <div className="mt-4">{children}</div>}
           {footer && <div className="mt-5 flex justify-end gap-2">{footer}</div>}
@@ -229,14 +231,15 @@ export function Dot({ color, size = 8 }: { color: string; size?: number }) {
 export function Empty({ title, children }: { title: string; children?: React.ReactNode }) {
   return (
     <div className="grid place-items-center rounded-2xl border border-dashed border-line-strong px-6 py-12 text-center">
-      <p className="text-[14px] font-medium">{title}</p>
+      <p className="text-[15px] font-medium">{title}</p>
       {children && <div className="mt-1 text-[13px] text-text-3">{children}</div>}
     </div>
   );
 }
 
 export function Skeleton({ className }: { className?: string }) {
-  return <div className={cn("animate-pulse rounded-lg bg-surface-2", className)} />;
+  // Fades in only after 200ms, so a quick load never flashes a placeholder.
+  return <div className={cn("skeleton animate-pulse rounded-lg bg-surface-2", className)} />;
 }
 
 /** A column name with a short definition on hover or keyboard focus. Drawn in a portal, so a scrolling table

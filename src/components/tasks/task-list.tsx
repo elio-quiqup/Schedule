@@ -45,7 +45,7 @@ export function TaskList({
       {groups.map((g) => (
         <div key={g.id || "none"}>
           {groupBy === "team" && (
-            <div className="flex min-w-[1120px] items-center gap-2 border-b border-line bg-surface-2/60 px-4 py-1.5 text-[11.5px] font-semibold">
+            <div className="flex min-w-[1120px] items-center gap-2 border-b border-line bg-surface-2/60 px-4 py-1.5 text-[12px] font-semibold">
               <span className="size-2 rounded-full" style={{ background: g.color }} />{g.name}<span className="font-normal text-text-3">{g.items.length}</span>
             </div>
           )}
@@ -64,17 +64,17 @@ export function TaskList({
                   <span className="flex min-w-0 items-center gap-2">
                     <button type="button" data-task-focus className="min-w-0 truncate text-left font-medium">{t.title}</button>
                     {t.checklist_total > 0 && (
-                      <span title="Steps done" className={cn("flex shrink-0 items-center gap-1 text-[11.5px] tabular-nums text-text-3", t.checklist_done === t.checklist_total && "text-ok")}>
+                      <span title="Steps done" className={cn("flex shrink-0 items-center gap-1 text-[12px] tabular-nums text-text-3", t.checklist_done === t.checklist_total && "text-ok")}>
                         <ListChecks size={12} aria-hidden />{t.checklist_done}/{t.checklist_total}
                       </span>
                     )}
                     {t.comments > 0 && (
-                      <span title={t.comments === 1 ? "1 comment" : `${t.comments} comments`} className="flex shrink-0 items-center gap-1 text-[11.5px] tabular-nums text-text-3">
+                      <span title={t.comments === 1 ? "1 comment" : `${t.comments} comments`} className="flex shrink-0 items-center gap-1 text-[12px] tabular-nums text-text-3">
                         <MessageSquare size={11} aria-hidden />{t.comments}
                       </span>
                     )}
                   </span>
-                  {why && <span title={why} className={cn("block truncate text-[11.5px]", t.status === "blocked" ? "text-bad" : "text-warn")}>{why}</span>}
+                  {why && <span title={why} className={cn("block truncate text-[12px]", t.status === "blocked" ? "text-bad" : "text-warn")}>{why}</span>}
                 </span>
                 <span className="flex min-w-0 items-center gap-2">
                   <Avatar person={assignee} size="sm" title={t.assignee_id && !assignee ? "Someone" : undefined} />
@@ -82,7 +82,7 @@ export function TaskList({
                     {t.assignee_id ? assignee?.display_name ?? "Someone" : "Open task"}
                   </span>
                   {t.assistants.length > 0 && (
-                    <span className="shrink-0 text-[11.5px] tabular-nums text-text-3"
+                    <span className="shrink-0 text-[12px] tabular-nums text-text-3"
                       title={`Assisting: ${t.assistants.map((id) => peopleById.get(id)?.display_name ?? "Someone").join(", ")}`}>+{t.assistants.length}</span>
                   )}
                 </span>

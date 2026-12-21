@@ -111,12 +111,12 @@ export function DayEditor({
     >
       <div className="grid gap-4">
         {mode === "request" && (
-          <p className="rounded-xl bg-surface-2 px-3 py-2.5 text-[12.5px] text-text-2">
+          <p className="rounded-xl bg-surface-2 px-3 py-2.5 text-[13px] text-text-2">
             {pending ? "You already asked for this day. Changing it replaces your request." : "Put the times as they really were. Your lead approves the change."}
           </p>
         )}
         {mode === "self" && (
-          <p className="rounded-xl bg-surface-2 px-3 py-2.5 text-[12.5px] text-text-2">Your role can fix your own times. The change is saved straight away and kept in the history.</p>
+          <p className="rounded-xl bg-surface-2 px-3 py-2.5 text-[13px] text-text-2">Your role can fix your own times. The change is saved straight away and kept in the history.</p>
         )}
 
         <div className="grid grid-cols-2 gap-3">
@@ -151,7 +151,7 @@ export function DayEditor({
                   <button type="button" title="Switch between break and meeting"
                     onClick={() => setBrks(brks.map((x, j) => j === i ? { ...x, k: x.k === "meeting" ? "break" : "meeting" } : x))}
                     className={cn("press flex h-8 items-center gap-1.5 rounded-lg px-2 text-[12px] font-medium",
-                      b.k === "meeting" ? "bg-sky-500/15 text-sky-500" : "bg-accent/12 text-accent")}>
+                      b.k === "meeting" ? "bg-info/15 text-info" : "bg-accent/12 text-accent")}>
                     {b.k === "meeting" ? <><Users size={12} /> Meeting</> : <><Coffee size={12} /> Break</>}
                   </button>
                   <TimeInput size="md" value={b.s} ariaLabel={`${b.k === "meeting" ? "Meeting" : "Break"} ${i + 1} start`} onChange={(v) => setBrks(brks.map((x, j) => j === i ? { ...x, s: v } : x))} />

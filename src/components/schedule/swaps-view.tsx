@@ -256,7 +256,7 @@ export function RequestDialog({ open, onOpenChange, data, onDone, initialPartner
                       key={d}
                       disabled={disabled}
                       onClick={() => setPicked((p) => (on ? p.filter((x) => x !== d) : [...p, d].sort()))}
-                      className={cn("flex w-full items-center gap-2 border-b border-line px-3 py-2 text-left text-[12.5px] last:border-b-0 disabled:opacity-40",
+                      className={cn("flex w-full items-center gap-2 border-b border-line px-3 py-2 text-left text-[13px] last:border-b-0 disabled:opacity-40",
                         on ? "bg-accent/10" : "hover:bg-surface-2")}
                       aria-pressed={on}
                     >

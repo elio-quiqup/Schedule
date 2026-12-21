@@ -123,7 +123,7 @@ export function AdjustDialog({
         <Dialog.Content className="anim-pop fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100vh-32px)] w-[480px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-2xl border border-line bg-surface shadow-2xl outline-none">
           <div className="flex items-start gap-3 px-5 pb-2 pt-4">
             <div className="min-w-0 flex-1">
-              <Dialog.Title className="text-[16px] font-semibold">
+              <Dialog.Title className="text-[15px] font-semibold">
                 {mode === "lead" ? `Adjust ${person.display_name}'s times` : mode === "request" ? "Request an adjustment" : "Adjust your times"}
               </Dialog.Title>
               <Dialog.Description className="mt-0.5 text-[12px] text-text-3">
@@ -151,7 +151,7 @@ export function AdjustDialog({
                       className={cn("press grid justify-items-start gap-1 rounded-xl border px-3 py-2.5 text-left",
                         cat === c.key ? "border-accent/60 bg-accent/10" : "border-line bg-surface-2 hover:border-line-strong")}>
                       <span className={cn(cat === c.key ? "text-accent" : "text-text-3")}>{c.icon}</span>
-                      <span className="text-[12.5px] font-medium">{c.label}</span>
+                      <span className="text-[13px] font-medium">{c.label}</span>
                       <span className="text-[11px] tabular-nums text-text-3">{cur}</span>
                     </button>
                   );
@@ -174,7 +174,7 @@ export function AdjustDialog({
                         target === i ? "border-accent/60 bg-accent/10" : "border-line bg-surface-2 hover:border-line-strong")}>
                       <span className="font-medium">{cat === "meeting" ? "Meeting" : "Break"} {n + 1}</span>
                       <span className="tabular-nums text-text-2">{t(b.start)} – {b.end ? t(b.end) : "now"}</span>
-                      <span className="ml-auto text-[11.5px] text-text-3">{dur(b)}</span>
+                      <span className="ml-auto text-[12px] text-text-3">{dur(b)}</span>
                       {target === i && <Check size={14} className="text-accent" />}
                     </button>
                   ))}
@@ -205,7 +205,7 @@ export function AdjustDialog({
                   </Field>
                 ))}
                 {((isSeg && typeof target === "number") || (cat === "out" && base.out) || (cat === "in" && base.in && mode === "lead")) && (
-                  <label className="flex w-fit items-center gap-2 text-[12.5px] text-text-2">
+                  <label className="flex w-fit items-center gap-2 text-[13px] text-text-2">
                     <input type="checkbox" checked={remove} onChange={(ev) => setRemove(ev.target.checked)} className="accent-[var(--bad)]" />
                     {cat === "in" ? "Clear the whole day (no check-in)" : cat === "out" ? "Remove the check-out (still working)" : `Remove this ${kindWord}`}
                   </label>
@@ -214,7 +214,7 @@ export function AdjustDialog({
                   <Textarea value={reason} onChange={(ev) => setReason(ev.target.value)} rows={2}
                     placeholder={mode === "lead" ? "e.g. Forgot to end the break; confirmed on Slack" : "e.g. Forgot to check out, my laptop died"} />
                 </Field>
-                {mode === "request" && <p className="-mt-1 text-[11.5px] text-text-3">Your lead approves the change.</p>}
+                {mode === "request" && <p className="-mt-1 text-[12px] text-text-3">Your lead approves the change.</p>}
               </div>
             )}
           </div>
@@ -241,7 +241,7 @@ export function AdjustDialog({
 function Step({ n, label }: { n: number; label: string }) {
   return (
     <div className="mb-2 flex items-center gap-2 text-[12px] font-medium text-text-2">
-      <span className="grid size-5 place-items-center rounded-full bg-surface-3 text-[10.5px] tabular-nums">{n}</span>{label}
+      <span className="grid size-5 place-items-center rounded-full bg-surface-3 text-[11px] tabular-nums">{n}</span>{label}
     </div>
   );
 }

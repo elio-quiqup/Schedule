@@ -198,13 +198,13 @@ export function QuickAssign({
         {count === 0 ? "Nothing to create" : `Creates ${plural(count, "task")}`}
         {plan.skipped > 0 && <span className="font-normal text-text-2"> · {plan.skipped} already assigned, skipped</span>}
       </p>
-      <p className="text-[11.5px] text-text-3">
+      <p className="text-[12px] text-text-3">
         {mode === "open" ? "Nobody owns them yet. People in each task's team can take one."
           : mode === "each" ? `${plural(pickedList.length, "task")} for each of ${plural(whoList.length, "person", "people")}`
           : `${plural(pickedList.length, "task")} shared between ${plural(whoList.length, "person", "people")}: same team first, lightest load first`}
       </p>
       {mode === "spread" && plan.pairs.length > 0 && (
-        <p className="mt-0.5 truncate text-[11.5px] text-text-2" title={spreadLine}>{spreadLine}</p>
+        <p className="mt-0.5 truncate text-[12px] text-text-2" title={spreadLine}>{spreadLine}</p>
       )}
     </div>
   );
@@ -222,7 +222,7 @@ export function QuickAssign({
       {wsError && !wsData ? retry(`Couldn't load the workspace: ${wsError}`, reloadWs) : (
         <div onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); assign(); } }}>
           {!isToday && (
-            <p className="mb-3 flex items-center gap-2 rounded-xl bg-warn/10 px-3 py-2 text-[12.5px] text-warn">
+            <p className="mb-3 flex items-center gap-2 rounded-xl bg-warn/10 px-3 py-2 text-[13px] text-warn">
               <CalendarDays size={14} className="shrink-0" />
               <span>These tasks are for {format(parseISO(date), "EEEE d MMMM")}, {date < today ? "a day that has already passed" : "not today"}.</span>
             </p>
@@ -259,12 +259,12 @@ export function QuickAssign({
                 : templates.length === 0 ? (
                   <div className="rounded-xl border border-dashed border-line-strong px-5 py-8 text-center">
                     <p className="text-[13px] font-medium">No templates yet</p>
-                    <p className="mt-1 text-[12.5px] text-text-3">Add the team&apos;s usual tasks once, then assign them here every morning.</p>
+                    <p className="mt-1 text-[13px] text-text-3">Add the team&apos;s usual tasks once, then assign them here every morning.</p>
                     <Link href="/tasks?tab=templates" onClick={() => onOpenChange(false)}
                       className="press mt-3 inline-flex h-8 items-center rounded-xl border border-line bg-surface-2 px-3 text-[12px] font-medium hover:border-line-strong hover:bg-surface-3">Go to Templates</Link>
                   </div>
                 ) : groups.length === 0 ? (
-                  <p className="rounded-xl border border-dashed border-line p-6 text-center text-[12.5px] text-text-3">
+                  <p className="rounded-xl border border-dashed border-line p-6 text-center text-[13px] text-text-3">
                     {needle ? "No task matches that search." : "This team has no templates yet. Pick another team, or add some in Templates."}
                   </p>
                 ) : (
@@ -289,7 +289,7 @@ export function QuickAssign({
                                     <PriorityFlag priority={t.priority} />
                                     {t.repeat_weekdays.length > 0 && <span title="Also repeats by itself"><Repeat size={12} className="shrink-0 text-text-3" aria-label="Also repeats by itself" /></span>}
                                   </span>
-                                  {line && <span className="mt-0.5 block truncate text-[11.5px] text-text-3">{line}</span>}
+                                  {line && <span className="mt-0.5 block truncate text-[12px] text-text-3">{line}</span>}
                                 </span>
                               </label>
                             );
@@ -322,7 +322,7 @@ export function QuickAssign({
               </div>
               <div className={cn(mode === "open" && "opacity-50")}>
                 {needed.length > 0 && (
-                  <p className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-text-3">
+                  <p className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-text-3">
                     Needs
                     {needed.map((id) => (
                       <span key={id} className="flex items-center gap-1 text-text-2">
@@ -340,9 +340,9 @@ export function QuickAssign({
                 )}
                 {!wsData || (!peopleQ.data && !peopleQ.error) ? <div className="grid gap-2">{Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-12 rounded-xl" />)}</div>
                   : people.length === 0 ? (
-                    <p className="rounded-xl border border-dashed border-line p-6 text-center text-[12.5px] text-text-3">Nobody is active in this workspace yet. Add people on the People page.</p>
+                    <p className="rounded-xl border border-dashed border-line p-6 text-center text-[13px] text-text-3">Nobody is active in this workspace yet. Add people on the People page.</p>
                   ) : shownPeople.length === 0 ? (
-                    <p className="rounded-xl border border-dashed border-line p-6 text-center text-[12.5px] text-text-3">
+                    <p className="rounded-xl border border-dashed border-line p-6 text-center text-[13px] text-text-3">
                       {pNeedle ? "Nobody matches that search." : "Nobody is in this team yet."}
                     </p>
                   ) : (
@@ -357,15 +357,15 @@ export function QuickAssign({
                             <Avatar person={p.person} size="sm" />
                             <span className={cn("min-w-0 flex-1", p.working === false && "opacity-60")}>
                               <span className="block truncate text-[13px] font-medium">{p.person.display_name}</span>
-                              <span className="block truncate text-[11.5px] text-text-3">
+                              <span className="block truncate text-[12px] text-text-3">
                                 {activeTeam === "all" || !inTeam(p.person.team_id) ? `${t?.name ?? "No team"} · ` : ""}
                                 {peopleQ.data ? (p.load ? plural(p.load, "open task") : "No open tasks") : "Load unknown"}
                                 {p.missing.length > 0 && ` · Missing ${p.missing.map((id) => skills.get(id)?.name ?? "a skill").join(", ")}`}
                               </span>
                             </span>
                             {needed.length > 0 && p.suggested && <span className="shrink-0 whitespace-nowrap rounded-md bg-accent/15 px-1.5 py-0.5 text-[11px] font-medium text-accent">Suggested</span>}
-                            {p.working === true && <span className="shrink-0 whitespace-nowrap text-[11.5px] text-ok">On shift</span>}
-                            {p.working === false && <span className="shrink-0 whitespace-nowrap text-[11.5px] text-text-3">{isToday ? "Off today" : "Off that day"}</span>}
+                            {p.working === true && <span className="shrink-0 whitespace-nowrap text-[12px] text-ok">On shift</span>}
+                            {p.working === false && <span className="shrink-0 whitespace-nowrap text-[12px] text-text-3">{isToday ? "Off today" : "Off that day"}</span>}
                           </label>
                         );
                       })}

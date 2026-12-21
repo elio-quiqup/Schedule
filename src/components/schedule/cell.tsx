@@ -42,7 +42,7 @@ export const Cell = memo(function Cell({
       <>
         {split ? (
           // A split shift: one line per part, so both parts fit however narrow the column is.
-          <span className="flex min-w-0 flex-1 flex-col justify-center text-[10.5px] leading-[1.25]" title={`${t?.name ?? "Split shift"} · ${describe(a, templates)}`}>
+          <span className="flex min-w-0 flex-1 flex-col justify-center text-[11px] leading-[1.25]" title={`${t?.name ?? "Split shift"} · ${describe(a, templates)}`}>
             {segmentsOf(a, templates).map((sg, i) => (
               <span key={i} className="truncate">
                 {i === 0 && t?.code && <span className="mr-1 font-semibold">{t.code}</span>}
@@ -54,7 +54,7 @@ export const Cell = memo(function Cell({
           <span className="min-w-0 flex-1 truncate">
             {t?.code && <span className="mr-1 font-semibold">{t.code}</span>}
             <span className={cn(t?.code && "opacity-80")}>{describe(a, templates) || t?.name || "Shift"}</span>
-            {custom && <span className="ml-1 rounded bg-black/20 px-1 text-[9px] uppercase tracking-wide">custom</span>}
+            {custom && <span className="ml-1 rounded bg-black/20 px-1 text-[10px] uppercase tracking-wide">custom</span>}
           </span>
         )}
         {ot > 0 && (
@@ -69,7 +69,7 @@ export const Cell = memo(function Cell({
     cls = "bg-surface-2";
   } else if (a.kind === "sick") {
     body = <span>Sick</span>;
-    style = { background: alpha("#e5735f", 0.16), color: "#f0a094" };
+    cls = "bg-sick/15 text-sick";
   } else {
     const lt = a.leave_type_id ? leaveTypes.get(a.leave_type_id) : undefined;
     const color = lt?.color ?? "#6b8afd";
@@ -93,9 +93,9 @@ export const Cell = memo(function Cell({
     >
       <div
         className={cn(
-          "relative flex h-full w-full items-center gap-1 overflow-hidden rounded-[9px] px-2 text-[11.5px] font-medium transition-[box-shadow,transform,opacity] duration-150",
+          "relative flex h-full w-full items-center gap-1 overflow-hidden rounded-[9px] px-2 text-[12px] font-medium transition-[box-shadow,transform,opacity] duration-150",
           cls,
-          justChanged && "animate-[pop-in_220ms_var(--ease-out)]",
+          justChanged && "anim-changed",
         )}
         style={style}
       >
@@ -122,10 +122,9 @@ export const Cell = memo(function Cell({
       {selected && (
         <div
           className={cn(
-            "pointer-events-none absolute inset-[2px] rounded-[11px] ring-2",
+            "pointer-events-none absolute inset-[2px] rounded-[11px] bg-accent/8 ring-2",
             active ? "ring-accent" : "ring-accent/55",
           )}
-          style={{ background: alpha("#8b93ff", 0.08) }}
         />
       )}
     </div>

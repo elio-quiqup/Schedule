@@ -36,7 +36,7 @@ export function FixedOffView() {
         <ScheduleTabs current="fixed" />
         <div className="ml-auto flex items-center gap-1.5">
           <Button size="sm" variant="secondary" aria-label="Previous month" onClick={() => setMonth(monthOf(addMonths(parseISO(month), -1)))}><ChevronLeft size={15} /></Button>
-          <span className="min-w-28 text-center text-[14px] font-medium">{format(parseISO(month), "MMMM yyyy")}</span>
+          <span className="min-w-28 text-center text-[15px] font-medium">{format(parseISO(month), "MMMM yyyy")}</span>
           <Button size="sm" variant="secondary" aria-label="Next month" onClick={() => setMonth(monthOf(addMonths(parseISO(month), 1)))}><ChevronRight size={15} /></Button>
         </div>
       </div>
@@ -134,7 +134,7 @@ function AgentView({ month }: { month: string }) {
           <div key={d.date} className={cn("flex items-center gap-4 rounded-2xl border bg-surface px-4 py-3",
             isMine ? "border-ok/40" : "border-line", blocked && "opacity-70")}>
             <div className="w-36">
-              <div className="text-[14px] font-semibold">{day(d.date)}</div>
+              <div className="text-[15px] font-semibold">{day(d.date)}</div>
               <div className="text-[11px] text-text-3">{ORDINAL[d.position]} {WEEKDAY_NAMES[st.weekday]} · week {weekRange(d.date)}</div>
             </div>
             <Places taken={d.taken} cap={d.cap} />
@@ -288,7 +288,7 @@ function LeadView({ month }: { month: string }) {
                   return (
                     <div key={d} className="rounded-xl bg-surface-2 px-3 py-2">
                       <div className="text-[12px] font-medium">{day(d)}</div>
-                      <div className="mb-1.5 text-[10.5px] text-text-3">{ORDINAL[monthPosition(d)]} · week {weekRange(d)}</div>
+                      <div className="mb-1.5 text-[11px] text-text-3">{ORDINAL[monthPosition(d)]} · week {weekRange(d)}</div>
                       <Places taken={who.length} cap={cap} />
                     </div>
                   );
