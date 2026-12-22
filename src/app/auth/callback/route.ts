@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
 import { serverSupabase } from "@/lib/supabase/server";
+import { safeNext } from "@/lib/safe-next";
 
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const code = url.searchParams.get("code");
-  // Only paths on this site ("//host" or "/\\host" would leave it).
-  const raw = url.searchParams.get("next") || "";
-  const next = raw.startsWith("/") && !raw.startsWith("//") && !raw.startsWith("/\\") ? raw : "/schedule";
+  // Only a page on this site; anything else goes to the schedule.
+  const next = safeNext(url.searchParams.get("next"), url.origin);
   if (code) {
     const sb = await serverSupabase();
     const { error } = await sb.auth.exchangeCodeForSession(code);

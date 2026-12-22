@@ -21,7 +21,8 @@ export async function proxy(request: NextRequest) {
   );
   const { data } = await sb.auth.getUser();
   const path = request.nextUrl.pathname;
-  const isPublic = path === "/" || PUBLIC.some((p) => path.startsWith(p));
+  // Whole segments only, so a future "/authors" or "/sign-in-help" isn't public by accident.
+  const isPublic = path === "/" || PUBLIC.some((p) => path === p || path.startsWith(p + "/"));
   if (!data.user && !isPublic) {
     const url = request.nextUrl.clone();
     url.pathname = "/sign-in";
