@@ -148,7 +148,7 @@ function SearchPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (v
     let live = true;
     const sb = supabase();
     Promise.all([
-      sb.from("people").select("*").eq("active", true).eq("workspace_id", workspace.id).order("display_name"),
+      sb.from("people").select("*").eq("active", true).eq("off_rosters", false).eq("workspace_id", workspace.id).order("display_name"),
       sb.from("teams").select("*").eq("workspace_id", workspace.id),
       sb.from("office_keys").select("*").eq("workspace_id", workspace.id).eq("archived", false).order("sort"),
       planner ? sb.from("shift_templates").select("*").eq("workspace_id", workspace.id).eq("archived", false).order("sort") : Promise.resolve({ data: [] }),

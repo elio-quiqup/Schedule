@@ -15,7 +15,10 @@ export type WorkspaceData = {
   keys: OfficeKey[];
   holdings: KeyHolding[];
   leaveTypes: LeaveType[];
+  /** Everyone on rosters. */
   people: Person[];
+  /** Including people kept off rosters: only for the People page. */
+  allPeople: Person[];
   roles: Role[];
   positions: Position[];
   staffing: StaffingRule[];
@@ -72,7 +75,8 @@ async function loadWorkspace(workspaceId: string): Promise<WorkspaceData> {
       keys: keys.data ?? [],
       holdings: holdings.data ?? [],
       leaveTypes: leaveTypes.data ?? [],
-      people: (people.data ?? []).filter((p: Person) => p.workspace_id === workspaceId || p.workspace_id === null),
+      allPeople: (people.data ?? []).filter((p: Person) => p.workspace_id === workspaceId || p.workspace_id === null),
+      people: (people.data ?? []).filter((p: Person) => (p.workspace_id === workspaceId || p.workspace_id === null) && !p.off_rosters),
       roles: roles.data ?? [],
       positions: positions.data ?? [],
       staffing: staffing.data ?? [],

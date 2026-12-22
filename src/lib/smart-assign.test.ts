@@ -14,7 +14,7 @@ const people = ["a", "b", "c", "d"].map(person);
 const data = {
   teams: [{ id: T, workspace_id: WS, name: "CS", color: "#888", sort: 0, archived: false }], categories: [],
   templates: [{ id: "early", workspace_id: WS, category_id: null, name: "Early", code: null, segments: [{ start: "07:00", end: "16:00" }], break_minutes: 0, color: "#888", requires_key: false, required_key_ids: [], sort: 0, archived: false }],
-  tags: [], keys: [], holdings: [], leaveTypes: [], people, roles: [], positions: [], staffing: [],
+  tags: [], keys: [], holdings: [], leaveTypes: [], people, allPeople: people, roles: [], positions: [], staffing: [],
   coverage: [{ team_id: T, weekday: 0, max_off: 2 }], teamShifts: [], teamRules: [], fixedOff: null,
 } as WorkspaceData;
 const pref = (id: string, dayoff: number): Preference => ({

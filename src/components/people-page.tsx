@@ -27,11 +27,11 @@ export function PeoplePage() {
 
   useEffect(() => {
     const id = params.get("edit");
-    if (id && data) { const p = data.people.find((x) => x.id === id); if (p) setEdit({ ...p }); }
+    if (id && data) { const p = data.allPeople.find((x) => x.id === id); if (p) setEdit({ ...p }); }
   }, [params, data]);
 
   const list = useMemo(
-    () => (data?.people ?? []).filter((p) => (showInactive || p.active) && (!q || p.full_name.toLowerCase().includes(q.toLowerCase()))),
+    () => (data?.allPeople ?? []).filter((p) => (showInactive || p.active) && (!q || p.full_name.toLowerCase().includes(q.toLowerCase()))),
     [data, q, showInactive],
   );
   // People are already loaded for the whole workspace (the schedule needs them),
@@ -59,7 +59,7 @@ export function PeoplePage() {
       display_name: edit.display_name.trim() || edit.full_name.trim().split(" ")[0],
       color: edit.color ?? "#8b93ff",
       active: edit.active ?? true,
-      sort: edit.sort ?? (data!.people.length + 1),
+      sort: edit.sort ?? (data!.allPeople.length + 1),
     };
     const res = edit.id ? await supabase().from("people").update(row).eq("id", edit.id) : await supabase().from("people").insert(row);
     setSaving(false);
@@ -107,6 +107,7 @@ export function PeoplePage() {
                   <span>
                     <span className="block font-medium">{p.full_name}</span>
                     {p.display_name !== p.full_name && <span className="block text-[11px] text-text-3">Shows as {p.display_name}</span>}
+                    {p.off_rosters && <span className="block text-[11px] text-text-3">Not on schedules or reports</span>}
                   </span>
                 </span>
                 <span className="text-text-2">{name(data.teams, p.team_id)}</span>

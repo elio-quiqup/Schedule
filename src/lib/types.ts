@@ -5,6 +5,8 @@ export type Person = {
   id: string; org_id: string; workspace_id: string | null; team_id: string | null; position_id: string | null;
   role_id: string | null; auth_user_id: string | null; email: string | null; full_name: string; display_name: string;
   color: string; sort: number; active: boolean;
+  /** Left out of schedules, team status, reports and pickers (e.g. the Test Lead). Still signs in. */
+  off_rosters?: boolean;
 };
 export type Role = { id: string; org_id: string; name: string; level: number; permissions: string[]; is_system: boolean };
 export type Position = { id: string; org_id: string; name: string; sort: number };
