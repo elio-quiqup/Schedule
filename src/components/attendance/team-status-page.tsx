@@ -74,7 +74,7 @@ export function TeamStatusPage() {
           <div className="shrink-0">
             <Segmented size="sm" value={tab} onChange={setTab} options={[
               { value: "today", label: <><Users size={13} /> Team</> },
-              { value: "requests", label: <><Inbox size={13} /> Requests{pending > 0 && <span className="ml-0.5 rounded-full bg-accent px-1.5 text-[11px] font-semibold leading-4 text-white">{pending}</span>}</> },
+              { value: "requests", label: <><Inbox size={13} /> Requests{pending > 0 && <span className="ml-0.5 rounded-full bg-accent px-1.5 text-[11px] font-semibold leading-4 text-accent-ink">{pending}</span>}</> },
               { value: "mine", label: <><CalendarDays size={13} /> My attendance</> },
             ]} />
           </div>

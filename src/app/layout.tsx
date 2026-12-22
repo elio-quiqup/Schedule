@@ -7,7 +7,7 @@ const sans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 const mono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "Connect",
+  title: "Quiqshift",
   description: "Schedules, keys, preferences and attendance for your team.",
 };
 

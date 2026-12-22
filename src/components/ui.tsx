@@ -83,9 +83,9 @@ export function Switch({ checked, onChange, label }: { checked: boolean; onChang
       checked={checked}
       onCheckedChange={onChange}
       aria-label={label}
-      className="relative h-[22px] w-[38px] shrink-0 rounded-full bg-surface-3 transition-colors duration-200 data-[state=checked]:bg-accent"
+      className="group relative h-[22px] w-[38px] shrink-0 rounded-full bg-surface-3 transition-colors duration-200 data-[state=checked]:bg-accent"
     >
-      <SwitchP.Thumb className="block size-[18px] translate-x-[2px] rounded-full bg-white shadow transition-transform duration-200 [transition-timing-function:var(--ease-out)] data-[state=checked]:translate-x-[18px]" />
+      <SwitchP.Thumb className="block size-[18px] translate-x-[2px] rounded-full bg-white shadow transition-[transform,background-color] group-data-[state=checked]:bg-accent-ink duration-200 [transition-timing-function:var(--ease-out)] data-[state=checked]:translate-x-[18px]" />
     </SwitchP.Root>
   );
 }

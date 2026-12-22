@@ -111,11 +111,11 @@ export function Shell({ me, workspaces, children }: { me: Me; workspaces: Worksp
           <div className={cn("flex h-14 items-center px-4", mini ? "justify-center" : "justify-between")}>
             {mini ? (
               <button aria-label="Expand sidebar" onClick={() => setNav(false)} className="press grid size-9 place-items-center rounded-lg hover:bg-surface-2">
-                <LogoMark />
+                <LogoMark animate />
               </button>
             ) : (
               <>
-                <Logo />
+                <Logo animate />
                 <button
                   aria-label={narrow ? "Close menu" : "Collapse sidebar"}
                   onClick={() => (narrow ? setMenuOpen(false) : setNav(true))}

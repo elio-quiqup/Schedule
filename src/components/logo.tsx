@@ -1,19 +1,19 @@
-export function LogoMark({ size = 22 }: { size?: number }) {
-  // Three bars of a week rhythm: short, long, medium.
+// Quiqshift mark: two rounded bars, the second starting where the first leaves off, like one shift
+// handing over to the next. One colour that follows the theme.
+export function LogoMark({ size = 22, animate = false }: { size?: number; animate?: boolean }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden>
-      <rect x="3" y="9" width="4.5" height="11" rx="2.25" fill="var(--accent)" opacity="0.55" />
-      <rect x="9.75" y="4" width="4.5" height="16" rx="2.25" fill="var(--accent)" />
-      <rect x="16.5" y="12" width="4.5" height="8" rx="2.25" fill="var(--accent)" opacity="0.8" />
+    <svg width={size} height={size} viewBox="0 0 30 30" aria-hidden className={animate ? "logo-in" : undefined}>
+      <rect className="logo-a" x="3" y="5" width="17" height="8.5" rx="4.25" fill="var(--text)" />
+      <rect className="logo-b" x="10" y="16.5" width="17" height="8.5" rx="4.25" fill="var(--text)" />
     </svg>
   );
 }
 
-export function Logo() {
+export function Logo({ animate = false }: { animate?: boolean }) {
   return (
     <span className="flex items-center gap-2 text-[15px] font-semibold tracking-tight">
-      <LogoMark />
-      Connect
+      <LogoMark animate={animate} />
+      Quiqshift
     </span>
   );
 }

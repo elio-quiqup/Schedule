@@ -12,14 +12,14 @@
   --text: #ededef;
   --text-2: #a1a1a8;
   --text-3: #6e6e76;
-  --accent: #8b93ff;
-  --accent-ink: #0b0b14;
+  --accent: #ededef;
+  --accent-ink: #0b0b0c;
   --ok: #5cc98a;
   --warn: #f0b45a;
   --bad: #f07067;
   --info: #4fb0ee;
   --sick: #f0a094;
-  --ring: rgb(139 147 255 / 0.55);
+  --ring: rgb(237 237 239 / 0.45);
   --shadow-pop: 0 0 0 1px rgb(255 255 255 / 0.06), 0 12px 32px -8px rgb(0 0 0 / 0.6), 0 2px 6px rgb(0 0 0 / 0.35);
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
@@ -37,14 +37,14 @@
   --text: #18181b;
   --text-2: #55555c;
   --text-3: #8a8a91;
-  --accent: #4f5bd5;
+  --accent: #18181b;
   --accent-ink: #ffffff;
   --ok: #1f9d5b;
   --warn: #b7791f;
   --bad: #d4453b;
   --info: #0a78bd;
   --sick: #c2452e;
-  --ring: rgb(79 91 213 / 0.45);
+  --ring: rgb(24 24 27 / 0.35);
   --shadow-pop: 0 0 0 1px rgb(0 0 0 / 0.06), 0 12px 32px -8px rgb(0 0 0 / 0.18), 0 2px 6px rgb(0 0 0 / 0.06);
   --scroll-thumb: rgb(0 0 0 / 0.22);
   --scroll-thumb-hover: rgb(0 0 0 / 0.38);
@@ -106,6 +106,13 @@ body { font-family: var(--font-sans); font-feature-settings: "ss01", "cv11"; -we
 @keyframes sheet-out { from { transform: none; opacity: 1; } to { transform: translateX(16px); opacity: 0; } }
 @keyframes rise { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @keyframes shake { 0%,100% { transform: none; } 20% { transform: translateX(-3px); } 40% { transform: translateX(3px); } 60% { transform: translateX(-2px); } 80% { transform: translateX(2px); } }
+/* The logo plays once: the first bar draws in, then the second slides in under it (the handover). */
+@keyframes logo-draw { from { transform: scaleX(0.3); opacity: 0; } }
+@keyframes logo-slide { from { transform: translateX(-7px); opacity: 0; } }
+.logo-in .logo-a, .logo-in .logo-b { transform-box: fill-box; transform-origin: left center; }
+.logo-in .logo-a { animation: logo-draw 420ms var(--ease-out) both; }
+.logo-in .logo-b { animation: logo-slide 420ms var(--ease-out) 260ms both; }
+
 /* Loading placeholders stay invisible for the first 200ms (they still hold their space). */
 @keyframes skeleton-show { from { visibility: hidden; } to { visibility: visible; } }
 .skeleton { animation: skeleton-show 0s 200ms both, pulse 2s cubic-bezier(0.4, 0, 0.6, 1) 200ms infinite; }

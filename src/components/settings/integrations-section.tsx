@@ -334,7 +334,7 @@ function AgentMatcher({ integration, providerName, onChanged }: { integration: I
     <Card title="Match agents" description={agents ? `${counts.matched} of your ${people.length} people matched · ${agents.length} ${providerName} agents` : "Loading…"}>
         <div className="grid gap-3">
           <p className="text-[12px] text-text-3">
-            People are matched automatically when their email in Connect is the same as on {providerName}. Pick someone to link by hand,
+            People are matched automatically when their email in Quiqshift is the same as on {providerName}. Pick someone to link by hand,
             or mark an agent as not one of ours. Unmatched agents don&apos;t show anywhere.
           </p>
           {unmatchedPeople.length > 0 && agents && (

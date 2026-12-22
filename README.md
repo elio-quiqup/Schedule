@@ -1,4 +1,4 @@
-# Connect
+# Quiqshift
 
 Schedules, office keys, shift preferences and attendance for the CS team.
 Next.js (App Router) + Supabase (Postgres, Auth, Realtime) + Vercel.
