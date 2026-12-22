@@ -50,7 +50,7 @@ async function SignIn({ searchParams }: { searchParams: SP }) {
             </div>
             <div className="mt-3 grid gap-2">
               {[
-                { id: "lead", name: "Elio Nohra", meta: "Team lead · Owner" },
+                { id: "lead", name: "Test Lead", meta: "Team lead · no People or Settings" },
                 { id: "agent", name: "Ahmad Maaz", meta: "Support agent" },
               ].map((p) => (
                 <form key={p.id} action="/auth/dev" method="post">
