@@ -256,7 +256,7 @@ export function HeadHint({ children, hint, inButton }: { children: React.ReactNo
     <span tabIndex={inButton ? undefined : 0} aria-label={inButton ? undefined : `${typeof children === "string" ? children : ""}: ${hint}`}
       onMouseEnter={(e) => show(target(e))} onMouseLeave={() => setAt(null)}
       onFocus={(e) => show(target(e))} onBlur={() => setAt(null)}
-      className="cursor-help underline decoration-dotted decoration-text-3/60 underline-offset-[3px] outline-none focus-visible:text-text">
+      className="relative cursor-help underline decoration-dotted decoration-text-3/60 underline-offset-[3px] outline-none focus-visible:text-text">
       {children}
       {inButton && <span className="sr-only">: {hint}</span>}
       {at && typeof document !== "undefined" && createPortal(

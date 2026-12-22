@@ -159,7 +159,7 @@ export function ClockCard({ home = false }: { home?: boolean }) {
               {allowance > 0 && <span className="text-text-3">· {allowance}m break</span>}
             </p>
           ) : (
-            <p className="mt-1 flex items-center gap-1.5 text-[13px] text-text-3"><CalendarX size={13} /> No shift on the published schedule today</p>
+            <p className="mt-1 flex items-start gap-1.5 text-[13px] text-text-3"><CalendarX size={13} className="mt-[3px] shrink-0" /> No shift on the published schedule today</p>
           )}
         </div>
         <div className="text-right">

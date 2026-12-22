@@ -45,9 +45,11 @@ export function SettingsPage() {
   const go = (id: string) => { setTab(id); router.replace(`/settings?tab=${id}`, { scroll: false }); };
 
   return (
-    <div className="flex gap-8 px-6 pb-16 pt-5">
-      <aside className="sticky top-12 h-fit w-52 shrink-0">
+    // Side menu on wide screens; above the content on narrower ones, so the content never gets squeezed.
+    <div className="flex flex-col gap-6 px-6 pb-16 pt-5 lg:flex-row lg:gap-8">
+      <aside className="h-fit shrink-0 lg:sticky lg:top-12 lg:w-52">
         <h1 className="mb-5 text-[24px] font-semibold tracking-tight">Settings</h1>
+        <div className="grid grid-cols-2 gap-x-4 sm:grid-cols-3 lg:block">
         {TABS.map((g) => {
           const items = g.items.filter((t) => can(me, t.perm));
           if (!items.length) return null;
@@ -60,7 +62,7 @@ export function SettingsPage() {
                   onClick={() => go(t.id)}
                   className={cn(
                     "press flex h-9 w-full items-center rounded-lg px-2.5 text-left text-[13px]",
-                    tab === t.id ? "bg-surface-3 font-medium" : "text-text-2 hover:bg-surface-2 hover:text-text",
+                    tab === t.id ? "bg-surface-3 text-text" : "text-text-2 hover:bg-surface-2 hover:text-text",
                   )}
                 >
                   {t.label}
@@ -69,7 +71,8 @@ export function SettingsPage() {
             </div>
           );
         })}
-        <p className="mt-6 px-2.5 text-[11px] leading-relaxed text-text-3">
+        </div>
+        <p className="mt-6 hidden px-2.5 lg:block text-[11px] leading-relaxed text-text-3">
           Changes apply to the <span className="text-text-2">{workspace.name}</span> workspace unless they say otherwise.
         </p>
       </aside>

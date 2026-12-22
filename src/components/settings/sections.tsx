@@ -121,7 +121,7 @@ export function OrganizationSection({ data, reload }: P) {
   const [org, setOrg] = useState<{ id: string; name: string; allowed_email_domains: string[]; is_test: boolean } | null>(null);
   useEffect(() => { supabase().from("organizations").select("*").single().then(({ data: o }: { data: typeof org }) => setOrg(o)); }, []);
   return (
-    <div className="grid gap-5">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
       <Card title="Organization" description="The company. Workspaces, roles and leave types belong to it.">
         {org && (
           <div className="grid max-w-lg gap-4">
@@ -165,7 +165,7 @@ export function TeamsSection({ data, reload }: P) {
 export function RolesSection({ data, reload }: P) {
   const { me } = useApp();
   return (
-    <div className="grid gap-5">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
       <Card title="Roles" description="What someone is allowed to do. Tick the permissions for each role.">
         <div className="grid gap-3">
           {data.roles.map((r) => (
@@ -246,7 +246,7 @@ export function ShiftsSection({ data, reload }: P) {
   const autoName = (segs: Segment[]) => segs.map(fmtSeg).join(" + ");
 
   return (
-    <div className="grid gap-5">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
       <Card title="Shift categories" description="Groups for your shifts, like Standard or CB. Each has a colour.">
         <SimpleList table="shift_categories" rows={data.categories} reload={reload} scope={{ workspace_id: workspace.id }} addLabel="Add category" empty="No categories yet." />
       </Card>
@@ -505,7 +505,7 @@ export function StaffingSection({ data, reload }: P) {
   }
 
   return (
-    <div className="grid gap-5">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
       <Card title="Staffing" description='How many people each shift needs. Min is the fewest; Max is the most. "Every day" is the default and a weekday overrides it. Leave blank for none.'>
         <Segmented size="sm" value={team} onChange={setTeam} options={teams.map((t) => ({ value: t.id, label: t.name }))} />
         <div className="mt-4 overflow-x-auto">
@@ -593,9 +593,9 @@ export function PreferencesSection() {
   );
 
   return (
-    <div className="grid gap-5">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
       <Card title="When agents can submit" description="Agents pick a 1st and 2nd choice for their shift and day off each week, on the Preferences page.">
-        <div className="grid gap-5">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
           <div className="grid grid-cols-2 gap-4">
             {num("opens_days_before", "Opens", "Days before the week starts")}
             <Field label="Last day to submit" hint={`Closes at the end of ${WEEKDAYS[s.closes_weekday]} before each week`}>
@@ -625,7 +625,7 @@ export function PreferencesSection() {
       </Card>
 
       <Card title="Owed points" description="Each agent builds up owed points when they don't get what they asked for. Whoever is owed the most is served first next time.">
-        <div className="grid gap-5">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
           <Field label="How much each part counts">
             <input type="range" min={0} max={100} step={5} value={s.shift_weight} onChange={(e) => set({ shift_weight: Number(e.target.value) })} className="w-full max-w-md accent-[var(--accent)]" />
             <span className="text-[12px] text-text-2">Getting the shift they asked for: <b className="text-text">{s.shift_weight}%</b> · Getting the day off: <b className="text-text">{100 - s.shift_weight}%</b></span>

@@ -33,9 +33,9 @@ export function AttendanceSection() {
   }
 
   return (
-    <div className="grid gap-5">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
       <Card title="Checking in" description="Agents check in and out on Home. Each check-in is matched to their shift on the published schedule, which also says whether they're onsite or remote.">
-        <div className="grid gap-5">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
           <div className="grid grid-cols-2 gap-4">
             {num("clock_in_early_min", "Earliest check-in", `Minutes before the shift starts. Now: ${fmtMins(s.clock_in_early_min)} before`)}
             {num("late_grace_min", "Late after", `Minutes after the start that still count as on time. Now: ${s.late_grace_min}m`)}

@@ -55,7 +55,7 @@ export function FixedOffSettingsCard() {
   return (
     <>
       <Card title="Fixed day off" description="One extra day off a month on a set weekday. Agents choose which week in Schedule → Fixed day off.">
-        <div className="grid gap-5">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
           <label className="flex items-center justify-between gap-4 rounded-xl bg-surface-2 px-4 py-3">
             <span>
               <span className="block text-[13px] font-medium">Fixed day off</span>
