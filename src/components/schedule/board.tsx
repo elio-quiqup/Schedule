@@ -12,6 +12,7 @@ import {
   ChevronDown, Send, Users, CalendarDays, LayoutList, Grid2x2Plus, SlidersHorizontal, CalendarCheck2,
   MoreHorizontal, Eye, EyeOff, ArrowLeftRight, X, Repeat, ListOrdered, User, History, UserCheck,
 } from "lucide-react";
+import { KeyIcon } from "../key-icon";
 import { useApp } from "@/components/app-context";
 import { Button, Modal, Skeleton } from "@/components/ui";
 import { supabase } from "@/lib/supabase/client";
@@ -50,6 +51,10 @@ type WeekSnap = {
 const weekSnaps = new Map<string, WeekSnap>();
 const lastView: { weekStart?: string; team?: string; mine?: boolean } = {};
 
+/** The Monday of a ?week= date, or null when it isn't a date. */
+const linkedWeek = (w: string | null) =>
+  w && /^\d{4}-\d{2}-\d{2}$/.test(w) && !Number.isNaN(parseISO(w).getTime()) ? iso(weekStartOf(parseISO(w))) : null;
+
 export function ScheduleBoard() {
   const { me, workspace } = useApp();
   const editable = can(me, "schedule.edit");
@@ -60,7 +65,10 @@ export function ScheduleBoard() {
   const { data } = useWorkspaceData(workspace.id);
   const router = useRouter();
 
-  const [weekStart, setWeekStart] = useState(() => lastView.weekStart ?? iso(weekStartOf(new Date())));
+  const params = useSearchParams();
+  const weekParam = params.get("week"), changesParam = params.get("changes");
+  // A link to a week (?week=) opens on it straight away, not on the current week first.
+  const [weekStart, setWeekStart] = useState(() => linkedWeek(weekParam) ?? lastView.weekStart ?? iso(weekStartOf(new Date())));
   const [team, setTeam] = useState<string>(() => lastView.team ?? "all");
   // "My schedule": only your own row.
   const [mine, setMine] = useState(() => lastView.mine ?? false);
@@ -68,7 +76,6 @@ export function ScheduleBoard() {
   const [query, setQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   // Top-bar search links here with ?q=<name> to filter the board to that person.
-  const params = useSearchParams();
   const qParam = params.get("q");
   useEffect(() => {
     if (qParam == null) return;
@@ -78,15 +85,16 @@ export function ScheduleBoard() {
   const [showChanges, setShowChanges] = useState(false);
   const [seenOpen, setSeenOpen] = useState(false);
   const [publishOpen, setPublishOpen] = useState(false);
-  const weekParam = params.get("week"), changesParam = params.get("changes");
   useEffect(() => {
     if (!weekParam) return;
-    if (/^\d{4}-\d{2}-\d{2}$/.test(weekParam) && !Number.isNaN(parseISO(weekParam).getTime())) {
-      setWeekStart(iso(weekStartOf(parseISO(weekParam))));
+    const linked = linkedWeek(weekParam);
+    if (linked) {
+      setWeekStart(linked);
       setShowChanges(changesParam === "1");
     }
-    router.replace("/schedule"); // so the same link works again later
-  }, [weekParam, changesParam, router]);
+    // So the same link works again later. Only the address changes: router.replace would reload the page first.
+    window.history.replaceState(null, "", "/schedule");
+  }, [weekParam, changesParam]);
   const [cells, setCells] = useState<Map<string, Assignment>>(new Map());
   const [notes, setNotes] = useState<NoteMap>(new Map());
   const [week, setWeek] = useState<Week | null>(null);
@@ -941,7 +949,7 @@ export function ScheduleBoard() {
                               st.underCount ? "bg-bad/15 text-bad" : st.lines.length ? "bg-ok/12 text-ok" : "bg-surface-2 text-text-3",
                             )}
                           >
-                            {st.onShift} on{st.needed ? ` · need ${st.needed}` : ""}
+                            {st.onShift} on{st.short ? ` · ${st.short} short` : ""}
                           </div>
                         </Tooltip.Trigger>
                         <Tooltip.Portal>
@@ -1260,8 +1268,8 @@ export function ScheduleBoard() {
           footer={
             <>
               <Button variant="ghost" onClick={() => setSmart(null)}>Cancel</Button>
-              <Button variant="primary" loading={smart?.loading} disabled={!smart?.plan} onClick={runSmartAssign}>
-                <Grid2x2Plus size={14} /> {smart?.plan ? `Fill ${smart.plan.changes.length} cells` : "Fill cells"}
+              <Button variant="primary" loading={smart?.loading} disabled={!smart?.plan?.changes.length} onClick={runSmartAssign}>
+                <Grid2x2Plus size={14} /> {!smart?.plan ? "Fill cells" : smart.plan.changes.length ? `Fill ${smart.plan.changes.length} cell${smart.plan.changes.length === 1 ? "" : "s"}` : "No empty cells"}
               </Button>
             </>
           }
@@ -1520,7 +1528,7 @@ function CellMenu({
       {sub("Key", <KeyRound size={14} />, (
         <>
           {data.keys.filter((k) => !k.archived).map((k) => (
-            <CM.Item key={k.id} className="menu-item" onSelect={() => onKey(k.id)}><KeyRound size={13} style={{ color: k.color }} />{k.name}</CM.Item>
+            <CM.Item key={k.id} className="menu-item" onSelect={() => onKey(k.id)}><KeyIcon size={13} color={k.color} />{k.name}</CM.Item>
           ))}
           <div className="menu-sep" />
           <CM.Item className="menu-item" onSelect={() => onKey(null)}>Remove key</CM.Item>

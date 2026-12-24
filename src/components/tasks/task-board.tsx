@@ -177,7 +177,9 @@ export function TaskCard({
       {/* No handler of its own: its click (mouse, Enter or Space) reaches the card's. */}
       <button type="button" data-task-focus className="mt-1 line-clamp-2 w-full break-words text-left text-[13px] font-medium leading-snug">{task.title}</button>
       <TaskMeta task={task} now={now} reason className="mt-1.5" />
-      <div className="mt-2.5 flex items-center gap-2">
+      {/* The buttons move to their own line when the name and helpers need the room. */}
+      <div className="mt-2.5 flex flex-wrap items-center gap-2">
+        <div className="flex max-w-full items-center gap-2">
         <Avatar person={assignee} size="sm" title={task.assignee_id && !assignee ? "Someone" : undefined} />
         <span className={cn("min-w-0 truncate text-[12px]", task.assignee_id ? "text-text-2" : "text-text-3")}>
           {task.assignee_id ? assignee?.display_name ?? "Someone" : "Open task"}
@@ -188,6 +190,7 @@ export function TaskCard({
             {helpers.length > 3 && <span className="pl-2 text-[11px] tabular-nums text-text-3">+{helpers.length - 3}</span>}
           </span>
         )}
+        </div>
         <TaskActions task={task} actor={actor} compact onDone={(t) => onChanged?.(t)} className="ml-auto flex-nowrap" />
       </div>
     </div>

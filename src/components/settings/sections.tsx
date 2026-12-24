@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import * as CM from "@radix-ui/react-context-menu";
 import { toast } from "sonner";
 import { Archive, ArchiveRestore, Plus, Pencil, KeyRound, Trash2, Lock, Check, Info } from "lucide-react";
+import { KeyIcon } from "../key-icon";
 import { useApp } from "../app-context";
 import { Button, Card, ColorPicker, Field, Input, Segmented, Sheet, Switch } from "../ui";
 import { supabase } from "@/lib/supabase/client";
@@ -118,7 +119,7 @@ function SimpleList({
 // ───────────────── Organization ─────────────────
 export function OrganizationSection({ data, reload }: P) {
   const { me, workspaces } = useApp();
-  const [org, setOrg] = useState<{ id: string; name: string; allowed_email_domains: string[]; is_test: boolean } | null>(null);
+  const [org, setOrg] = useState<{ id: string; name: string; allowed_email_domains: string[]; is_test: boolean; sign_in_open: boolean } | null>(null);
   useEffect(() => { supabase().from("organizations").select("*").single().then(({ data: o }: { data: typeof org }) => setOrg(o)); }, []);
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
@@ -129,6 +130,18 @@ export function OrganizationSection({ data, reload }: P) {
             <Field label="Who can sign in" hint="Email domains, separated by commas. Google sign-in from any other domain is refused.">
               <InlineText value={org.allowed_email_domains.join(", ")} onSave={(v) => update("organizations", org.id, { allowed_email_domains: v.split(",").map((x) => x.trim().toLowerCase()).filter(Boolean) }, false)} />
             </Field>
+            <label className="flex items-start justify-between gap-4">
+              <span>
+                <span className="block text-[13px] font-medium">Let new people sign in</span>
+                <span className="mt-0.5 block text-[12px] text-text-3">Off: only people who have already signed in can get in, even if someone&apos;s email is on their profile.</span>
+              </span>
+              <Switch label="Let new people sign in" checked={org.sign_in_open} onChange={async (v) => {
+                // Show what was really saved: a blocked change updates nothing and gives no error of its own.
+                const { data: saved, error } = await supabase().from("organizations").update({ sign_in_open: v }).eq("id", org.id).select("sign_in_open").maybeSingle();
+                if (error || !saved) { toast.error("Couldn't save", { description: error?.message ?? "You can't change this setting." }); return; }
+                setOrg({ ...org, sign_in_open: saved.sign_in_open });
+              }} />
+            </label>
             {org.is_test && <p className="rounded-lg bg-warn/10 px-3 py-2 text-[12px] text-warn">This is a test organization. The real one is set up separately.</p>}
           </div>
         )}
@@ -384,7 +397,7 @@ export function ShiftsSection({ data, reload }: P) {
                         className="press flex h-8 items-center gap-1.5 rounded-full px-3 text-[12px]"
                         style={{ background: alpha(k.color, on ? 0.28 : 0.1), boxShadow: on ? `inset 0 0 0 1.5px ${k.color}` : undefined }}
                       >
-                        <KeyRound size={12} style={{ color: k.color }} />{k.name}{on && <Check size={12} />}
+                        <KeyIcon size={12} color={k.color} />{k.name}{on && <Check size={12} />}
                       </button>
                     );
                   })}

@@ -2,7 +2,8 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { format, parseISO } from "date-fns";
-import { CalendarDays, KeyRound, Home as HomeIcon, Globe, ArrowRight, Building2, ClipboardList, CheckCircle2 } from "lucide-react";
+import { CalendarDays, Home as HomeIcon, Globe, ArrowRight, Building2, ClipboardList, CheckCircle2 } from "lucide-react";
+import { KeyIcon } from "./key-icon";
 import { useApp } from "./app-context";
 import { ClockCard } from "./attendance/clock-card";
 import { Button, Card, Skeleton } from "./ui";
@@ -65,7 +66,7 @@ export function HomePage() {
           <span className="flex items-center gap-1.5">{todayA.location === "remote" ? <><HomeIcon size={13} /> Remote</> : <><Building2 size={13} /> Onsite</>}</span>
           {(todayA.overtime_segments ?? []).map((s) => <span key={s.start}>Overtime {fmtSeg(s)}</span>)}
           {todayA.partial_leave && <span>{halfDayText(todayA.partial_leave, new Map((data?.leaveTypes ?? []).map((l) => [l.id, l])))}</span>}
-          {todayKey && <span className="flex items-center gap-1.5"><KeyRound size={13} style={{ color: todayKey.color }} /> {todayKey.name} key for this shift</span>}
+          {todayKey && <span className="flex items-center gap-1.5"><KeyIcon size={13} color={todayKey.color} /> {todayKey.name} key for this shift</span>}
           {todayA.public_note && <span className="flex items-center gap-1.5"><Globe size={13} /> {todayA.public_note}</span>}
         </p>
       )}
@@ -97,7 +98,7 @@ export function HomePage() {
                   {a?.partial_leave && <div className="mt-0.5 text-[11px] text-text-2">Half day off {fmtSeg(a.partial_leave)}{a.partial_leave.status === "pending" && " (pending)"}</div>}
                   <div className="mt-1 flex gap-1 text-text-3">
                     {a?.location === "remote" && a.kind === "shift" && <HomeIcon size={11} />}
-                    {a?.key_id && <KeyRound size={11} style={{ color: data.keys.find((k) => k.id === a.key_id)?.color }} />}
+                    {a?.key_id && <KeyIcon size={11} color={data.keys.find((k) => k.id === a.key_id)?.color} />}
                   </div>
                   {a?.public_note && <p className="mt-1.5 flex gap-1 text-[11px] text-text-2"><Globe size={10} className="mt-0.5 shrink-0" />{a.public_note}</p>}
                 </div>
@@ -114,7 +115,7 @@ export function HomePage() {
           <div className="flex flex-wrap gap-2">
             {myKeys.map((k) => (
               <span key={k!.id} className="flex h-8 items-center gap-1.5 rounded-full px-3 text-[12px] font-medium" style={{ background: alpha(k!.color, 0.16) }}>
-                <KeyRound size={13} style={{ color: k!.color }} /> {k!.name}
+                <KeyIcon size={13} color={k!.color} /> {k!.name}
               </span>
             ))}
           </div>

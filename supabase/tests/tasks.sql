@@ -24,7 +24,7 @@ begin
   select jsonb_object_agg(display_name, id) into ids from people where workspace_id = ws and active;
   elio := (ids->>'Elio')::uuid; ahmad := (ids->>'Ahmad')::uuid; farah := (ids->>'Farah')::uuid;
   charbel := (ids->>'Charbel')::uuid; hani := (ids->>'Hani')::uuid;
-  select id into ff from teams where workspace_id = ws and name = 'FF';
+  select id into ff from teams where workspace_id = ws and name in ('FF', 'Fulfilment');
   select timezone into tz from workspaces where id = ws;
   d0 := (now() at time zone tz)::date; d1 := d0 + 1;
   if login is null or elio is null or ahmad is null or farah is null or charbel is null or hani is null or ff is null then

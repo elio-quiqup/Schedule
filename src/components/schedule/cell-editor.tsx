@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useState } from "react";
 import { format, parseISO } from "date-fns";
-import { Building2, Home, KeyRound, Lock, Globe, Plus, Trash2, Check, AlertTriangle } from "lucide-react";
+import { Building2, Home, Lock, Globe, Plus, Trash2, Check, AlertTriangle } from "lucide-react";
+import { KeyIcon } from "../key-icon";
 import { Button, Field, Segmented, Sheet, Switch, Textarea } from "@/components/ui";
 import type { Assignment, Kind, Person, Segment } from "@/lib/types";
 import type { WorkspaceData } from "@/lib/use-workspace-data";
@@ -240,7 +241,7 @@ export function CellEditor({
                       style={{ background: alpha(k.color, on ? 0.3 : 0.12), boxShadow: on ? `inset 0 0 0 1.5px ${k.color}` : undefined }}
                       aria-label={holds ? k.name : `${k.name} (not claimed by ${person.display_name})`}
                     >
-                      <KeyRound size={12} style={{ color: k.color }} />
+                      <KeyIcon size={12} color={k.color} />
                       {k.name}
                       {!holds && <AlertTriangle size={11} className="text-warn" />}
                     </button>

@@ -5,7 +5,7 @@ import * as CM from "@radix-ui/react-context-menu";
 import { toast } from "sonner";
 import { Plus, Pencil, UserX, UserCheck, Search, Link2 } from "lucide-react";
 import { useApp } from "./app-context";
-import { Button, ColorPicker, Field, Input, Sheet, Skeleton, Switch } from "./ui";
+import { Button, ColorPicker, Field, Input, Sheet, Skeleton, SWATCHES, Switch } from "./ui";
 import { supabase } from "@/lib/supabase/client";
 import { useWorkspaceData } from "@/lib/use-workspace-data";
 import { can, canGrant, type Person } from "@/lib/types";
@@ -43,6 +43,9 @@ export function PeoplePage() {
   if (!data) return <div className="p-6"><Skeleton className="h-8 w-40" /><Skeleton className="mt-6 h-64" /></div>;
 
   const name = (arr: { id: string; name: string }[], id: string | null | undefined) => arr.find((x) => x.id === id)?.name ?? "—";
+
+  // A colour nobody has yet, so two people do not look the same on the schedule.
+  const freeColor = SWATCHES.find((c) => !data.allPeople.some((p) => p.active && p.color === c)) ?? SWATCHES[0];
 
   // The database refuses these too; here they just aren't offered.
   const roleOf = (id: string | null | undefined) => data.roles.find((r) => r.id === id);
@@ -93,7 +96,7 @@ export function PeoplePage() {
             <Search size={14} className="absolute left-3 top-3 text-text-3" />
             <Input value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} placeholder="Search" className="h-9 w-48 pl-8" />
           </div>
-          {manage && <Button size="sm" variant="primary" onClick={() => setEdit({ full_name: "", display_name: "", team_id: data.teams[0]?.id, color: "#8b93ff" })}><Plus size={14} /> Add person</Button>}
+          {manage && <Button size="sm" variant="primary" onClick={() => setEdit({ full_name: "", display_name: "", team_id: data.teams[0]?.id, color: freeColor })}><Plus size={14} /> Add person</Button>}
         </div>
       </div>
 

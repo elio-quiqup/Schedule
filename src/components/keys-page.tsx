@@ -4,7 +4,8 @@ import * as CM from "@radix-ui/react-context-menu";
 import * as Dropdown from "@radix-ui/react-dropdown-menu";
 import { addDays, format, formatDistanceToNow, parseISO } from "date-fns";
 import { toast } from "sonner";
-import { KeyRound, UserPlus, LogOut, Hand, History, AlertTriangle, CheckCircle2, Settings2, X, ArrowRightLeft, ChevronLeft, ChevronRight, Minus } from "lucide-react";
+import { UserPlus, LogOut, Hand, History, AlertTriangle, CheckCircle2, Settings2, X, ArrowRightLeft, ChevronLeft, ChevronRight, Minus } from "lucide-react";
+import { KeyIcon } from "./key-icon";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useApp } from "./app-context";
@@ -153,7 +154,7 @@ export function KeysPage() {
                   <section className="rounded-2xl border border-line bg-surface p-4">
                     <div className="flex items-start gap-3">
                       <span className="grid size-10 place-items-center rounded-xl" style={{ background: alpha(k.color, 0.18) }}>
-                        <KeyRound size={18} style={{ color: k.color }} />
+                        <KeyIcon size={18} color={k.color} />
                       </span>
                       <div className="min-w-0 flex-1">
                         <div className="text-[15px] font-semibold">{k.name}</div>
@@ -258,7 +259,7 @@ export function KeysPage() {
               const actor = person(l.actor_id);
               return (
                 <li key={l.id} className="flex items-center gap-3 py-2.5 text-[13px]">
-                  <KeyRound size={14} style={{ color: k?.color }} />
+                  <KeyIcon size={14} color={k?.color} />
                   <span className="min-w-0 flex-1">
                     <span className="font-medium">{who?.display_name ?? "Someone"}</span>{" "}
                     <span className="text-text-2">{ACTION_TEXT[l.action] ?? l.action}</span>{" "}

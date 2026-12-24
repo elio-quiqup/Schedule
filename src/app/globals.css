@@ -175,3 +175,10 @@ body { font-family: var(--font-sans); font-feature-settings: "ss01", "cv11"; -we
   min-width: 220px; padding: 4px; border-radius: 12px; background: var(--surface-2);
   box-shadow: var(--shadow-pop); z-index: 60;
 }
+
+/* Key colours are chosen by people, so keep very dark ones readable on dark and very light ones readable on light. */
+.key-color { color: var(--key); }
+@supports (color: oklch(from red l c h)) {
+  .key-color { color: oklch(from var(--key) max(l, 0.6) c h); }
+  [data-theme="light"] .key-color { color: oklch(from var(--key) min(l, 0.68) c h); }
+}

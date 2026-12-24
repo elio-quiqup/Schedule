@@ -116,12 +116,13 @@ export function staffingFor(
     const over = r.max_people != null && have > r.max_people;
     return { label: `${teamIds.length > 1 ? team?.name + " · " : ""}${t?.code ?? t?.name ?? "Shift"}`, have, min: r.min_people, max: r.max_people, under, over };
   });
-  const needed = rules.reduce((s, r) => s + (r.min_people ?? 0), 0);
+  // People missing across the shifts that are under their minimum. Extra people on one shift don't make up for another.
+  const short = rules.reduce((s, r) => s + Math.max(0, (r.min_people ?? 0) - (counts.get(`${r.team_id}|${r.shift_template_id}`) ?? 0)), 0);
   const maxOff = teamIds
     .map((t) => data.coverage.find((c: CoverageRule) => c.team_id === t && c.weekday === wd)?.max_off)
     .filter((x): x is number => x != null);
   const offLimit = maxOff.length ? maxOff.reduce((a, b) => a + b, 0) : null;
-  return { onShift, off, needed, lines, offLimit, underCount: lines.filter((l) => l.under).length };
+  return { onShift, off, short, lines, offLimit, underCount: lines.filter((l) => l.under).length };
 }
 
 export function alpha(hex: string, a: number) {

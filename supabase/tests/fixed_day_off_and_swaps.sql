@@ -16,6 +16,9 @@ declare
 begin
   select auth_user_id into login from people where display_name = 'Ahmad' and workspace_id = ws;
   select jsonb_object_agg(display_name, id) into ids from people where workspace_id = ws and active;
+  -- The real team is split over several teams now; these checks need them together (rolled back).
+  ids := ids || jsonb_build_object('Hussein', ids->'Hussein N.');
+  update people set team_id = cs where id in (select (ids->>x)::uuid from unnest(array['Ahmad','Alaa','Ali','Charbel','Farah','Hani','Hussein','Kareen','Maroun','Elio']) x);
   today := (now() at time zone (select timezone from workspaces where id = ws))::date;
   m0 := (date_trunc('month', today) + interval '1 month')::date;
   prev_m := (m0 - interval '1 month')::date;
@@ -209,7 +212,7 @@ end $$;
 
 -- ───────────── Swaps ─────────────
 -- Copies the draft of the week of 7 Dec 2026 to a week three weeks ahead and publishes it (rolled back):
--- there Ahmad is off Wednesday / on Thursday, Ali works both, Farah is off Wednesday too.
+-- with Ahmad off Wednesday / on Thursday, Ali on both, Farah off Wednesday too (set below).
 -- Always rolls back.
 do $$
 declare
@@ -219,6 +222,9 @@ declare
 begin
   select auth_user_id into login from people where display_name = 'Ahmad' and workspace_id = ws;
   select jsonb_object_agg(display_name, id) into ids from people where workspace_id = ws and active;
+  -- The real team is split over several teams now; these checks need them together (rolled back).
+  ids := ids || jsonb_build_object('Hussein', ids->'Hussein N.');
+  update people set team_id = '07a71c2e-8f6e-4683-aa6c-562e37751edd' where id in (select (ids->>x)::uuid from unnest(array['Ahmad','Alaa','Ali','Charbel','Farah','Hani','Hussein','Kareen','Maroun','Elio']) x);
   perform set_config('request.jwt.claims', json_build_object('sub', login, 'role', 'authenticated')::text, true);
   today := (now() at time zone (select timezone from workspaces where id = ws))::date;
   wk := date_trunc('week', today)::date + 21; d_wed := wk + 2; d_thu := wk + 3;
@@ -233,6 +239,10 @@ begin
     select workspace_id, person_id, date + (wk - date '2026-12-07'), kind, shift_template_id, segments, overtime_segments,
            leave_type_id, location, key_id, tag_ids, updated_by, now()
     from assignments where workspace_id = ws and date between date '2026-12-07' and date '2026-12-13';
+  -- The days the checks below need: Ahmad and Farah off on Wednesday, Ahmad on 8–5 on Thursday (Ali is on 7–4 both days).
+  update assignments set kind = 'off', shift_template_id = null, segments = null, overtime_segments = null, key_id = null, location = 'onsite', tag_ids = '{}'
+    where date = d_wed and person_id in ((ids->>'Ahmad')::uuid, (ids->>'Farah')::uuid);
+  update assignments set shift_template_id = '8136012f-6576-4df9-aa21-91f38ca38b29' where date = d_thu and person_id = (ids->>'Ahmad')::uuid;
   perform publish_week(ws, wk);
   select md5(string_agg(o::text, '|' order by o.person_id)) into before_hash from week_outcomes(ws, wk, true) o;
   select has_unpublished_changes into flag from schedule_weeks where workspace_id = ws and week_start = wk;

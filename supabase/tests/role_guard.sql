@@ -96,6 +96,7 @@ begin
   perform set_config('role', 'postgres', true);
 
   -- 6. Signing in still links a profile (the app's function changes auth_user_id, a direct change can't).
+  update organizations set sign_in_open = true where id = (select org_id from people where id = lead.id);
   update people set auth_user_id = null where id = lead.id;
   update auth.users set email = 't-hire2@quiqup.com', email_confirmed_at = now(), raw_app_meta_data = '{}' where id = u;
   perform set_config('role', 'authenticated', true);

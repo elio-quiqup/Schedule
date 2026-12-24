@@ -1,6 +1,7 @@
 "use client";
 import { memo } from "react";
-import { Home, KeyRound, Lock, Globe, Clock3, AlertTriangle } from "lucide-react";
+import { Home, Lock, Globe, Clock3, AlertTriangle } from "lucide-react";
+import { KeyIcon } from "../key-icon";
 import type { Assignment, LeaveType, OfficeKey, ShiftTemplate, Tag } from "@/lib/types";
 import { alpha, describe, halfDayText, overtimeMinutes, segmentsOf } from "./logic";
 import { fmtSeg } from "@/lib/time";
@@ -43,7 +44,14 @@ export const Cell = memo(function Cell({
     const half = a.partial_leave;
     const halfTitle = half ? halfDayText(half, leaveTypes) : undefined;
     const halfWord = half?.status === "pending" ? "pending" : (half?.leave_type_id && leaveTypes.get(half.leave_type_id)?.code) || "leave";
-    body = half && !split && !was ? (
+    const stacked = !half && !split && !was && ot > 0;
+    body = stacked ? (
+      // Overtime gets its own line too, so it never cuts off the shift's hours.
+      <span className="flex min-w-0 flex-1 flex-col justify-center leading-[1.25]" title={`${describe(a, templates)} · Overtime ${hours(ot)}`}>
+        <span className="truncate">{t?.code && <span className="mr-1 font-semibold">{t.code}</span>}{describe(a, templates) || t?.name || "Shift"}</span>
+        <span className="flex items-center gap-1 truncate text-[10px] opacity-75"><Clock3 size={9} />+{hours(ot)}{custom && " · custom"}</span>
+      </span>
+    ) : half && !split && !was ? (
       // A half day off gets its own line, so the hours always show however narrow the column is.
       <span className="flex min-w-0 flex-1 flex-col justify-center leading-[1.25]" title={`${describe(a, templates)} · ${halfTitle}${ot > 0 ? ` · Overtime ${hours(ot)}` : ""}`}>
         <span className="truncate">{t?.code && <span className="mr-1 font-semibold">{t.code}</span>}{describe(a, templates) || t?.name || "Shift"}</span>
@@ -96,6 +104,8 @@ export const Cell = memo(function Cell({
   const key = a?.key_id ? keys.get(a.key_id) : undefined;
   const tagList = (a?.tag_ids ?? []).map((id) => tags.get(id)).filter(Boolean) as Tag[];
 
+  const iconCount = [a?.location === "remote" && a.kind === "shift", key, privateNote, publicNote].filter(Boolean).length;
+
   return (
     <div
       className={cn(
@@ -117,11 +127,12 @@ export const Cell = memo(function Cell({
             <span className="truncate text-[10px] font-medium text-warn">{was}</span>
           </span>
         ) : body}
-        <span className="ml-auto flex shrink-0 items-center gap-0.5 pl-1">
+        {/* Two or more icons go in two rows, so the hours keep their room. */}
+        <span className={cn("ml-auto shrink-0 items-center gap-0.5 pl-1", iconCount > 1 ? "grid grid-flow-col grid-rows-2 justify-items-center" : "flex")}>
           {a?.location === "remote" && a.kind === "shift" && <Home size={11} className="opacity-75" aria-label="Remote" />}
           {key && (
             <span title={keyNotHeld ? `${key.name} · not held by this person` : key.name} className="relative">
-              <KeyRound size={12} style={{ color: key.color }} />
+              <KeyIcon size={12} color={key.color} />
               {keyNotHeld && <AlertTriangle size={8} className="absolute -right-1 -top-1 text-warn" />}
             </span>
           )}
@@ -129,7 +140,7 @@ export const Cell = memo(function Cell({
           {publicNote && <Globe size={10} className="opacity-70" aria-label="Public note" />}
         </span>
         {tagList.length > 0 && (
-          <span className="absolute bottom-[3px] left-2 flex gap-[3px]">
+          <span className={cn("absolute bottom-[3px] flex gap-[3px]", iconCount > 2 ? "right-9" : iconCount === 2 ? "right-6" : "right-2")}>
             {tagList.map((t) => (
               <span key={t.id} title={t.name} className="size-[5px] rounded-full" style={{ background: t.color }} />
             ))}

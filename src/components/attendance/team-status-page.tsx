@@ -232,15 +232,15 @@ function TeamDay() {
         </div>
       </div>
 
-      <div className="mt-3 grid grid-cols-[repeat(auto-fill,minmax(118px,1fr))] gap-2">
+      <div className="mt-3 grid grid-cols-[repeat(auto-fill,minmax(120px,1fr))] gap-2">
         {tiles.map((t) => (
           <button key={t.key} onClick={() => setFilter(t.key)} aria-pressed={filter === t.key}
-            className={cn("press rounded-xl border px-3 py-2.5 text-left transition-colors",
+            className={cn("press rounded-xl border px-2.5 py-2.5 text-left transition-colors",
               filter === t.key ? "border-accent/60 bg-accent/10" : "border-line bg-surface hover:border-line-strong")}>
             {loadingBoard
               ? <Skeleton className="h-[27.5px] w-8" />
               : <div className="text-[24px] font-semibold leading-tight tabular-nums">{t.key === "all" ? evaluated.length : counts.get(t.key) ?? 0}</div>}
-            <div className={cn("mt-0.5 flex items-center gap-1 text-[12px] text-text-2", t.tone)}>{t.icon}{t.label}</div>
+            <div className={cn("mt-0.5 flex items-center gap-1 whitespace-nowrap text-[12px] text-text-2", t.tone)}>{t.icon}{t.label}</div>
           </button>
         ))}
       </div>
