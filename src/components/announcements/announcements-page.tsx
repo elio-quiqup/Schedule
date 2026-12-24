@@ -47,12 +47,12 @@ export function AnnouncementsPage() {
         <h1 className="text-[24px] font-semibold tracking-tight">Announcements</h1>
         {sender && <Button size="sm" variant="primary" className="ml-auto" onClick={() => setWriting(true)}><Plus size={14} /> New</Button>}
       </div>
-      <p className="mt-3 max-w-3xl text-[13px] text-text-2">
+      <p className="mt-3 text-[13px] text-text-2">
         {sender ? "Tell teams something, or ask who can take overtime or a half day off. It shows at the top of their screen until it ends."
           : "Messages and requests from your team leads. Open ones also show at the top of your screen."}
       </p>
 
-      <div className="mt-5 grid max-w-4xl gap-4">
+      <div className="mt-5 grid grid-cols-[minmax(0,1fr)] gap-4">
         {waiting.length > 0 && (
           <Card title="Waiting for your OK" description="They accepted a half day off. Check the leave is on Bayzat, then confirm it: the schedule changes only after that.">
             <ul className="-my-2 divide-y divide-line">{waiting.map(({ a, p }) => <WaitingRow key={a.id + p.person_id} a={a} p={p} data={data} />)}</ul>
@@ -160,7 +160,7 @@ function People({ a, data }: { a: Sent; data: WorkspaceData }) {
   const mayDecide = can(me, "schedule.publish") && (a.kind === "half_day" ? can(me, "leave.approve") : true);
   return (
     <>
-      <ul className="mt-3 grid gap-x-6 sm:grid-cols-2 sm:pl-8">
+      <ul className="mt-3 grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-x-8 sm:pl-8">
         {[...a.people].sort((x, y) => ORDER(x) - ORDER(y) || x.name.localeCompare(y.name)).map((p) => {
           const s = readerState(a.kind, p);
           const at = p.answered_at ?? p.got_it_at ?? p.seen_at;

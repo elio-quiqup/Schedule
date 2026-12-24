@@ -20,6 +20,8 @@ import { ClockCard } from "./clock-card";
 import { DayEditor, type EditorMode } from "./day-editor";
 import { AdjustDialog } from "./adjust-dialog";
 import { Requests } from "./requests";
+import { BreakDialog } from "./break-booking";
+import { breakEnd, breakTimes, useBreakBookings, type BreakBooking } from "@/lib/breaks";
 import { PlatformBar, PlatformChips, PlatformRows, TeamPlatforms, matchesPick, type PlatformPick } from "./platform-status";
 import { WorkingOn } from "../tasks/working-on";
 import { useTaskPresence, useTasksLive } from "@/lib/tasks-data";
@@ -107,6 +109,7 @@ function TeamDay() {
   const [perRow, setPerRow] = useState("3");
   const [adjusting, setAdjusting] = useState<Row | null>(null);
   const [editing, setEditing] = useState<Row | null>(null);
+  const [booking, setBooking] = useState<Person | null>(null);
 
   // Remember the layout per browser.
   useEffect(() => {
@@ -128,6 +131,10 @@ function TeamDay() {
   const tasksOn = date === todayIn(tz) && !!taskFeed && taskFeed.rows.length + taskFeed.counts.length > 0;
   const taskOf = (pid: string): TaskPresenceRow | null => (tasksOn ? currentTaskFor(taskFeed, pid) : null);
   const taskCountOf = (pid: string) => (tasksOn ? taskFeed.counts.find((c) => c.person_id === pid) ?? null : null);
+  // Long breaks booked for this day. A lead can book or change one for today and tomorrow.
+  const { data: booked } = useBreakBookings(workspace.id, date, date);
+  const bookedOf = (pid: string) => (booked ?? []).filter((b) => b.person_id === pid);
+  const canBook = date === todayIn(tz) || date === iso(addDays(parseISO(todayIn(tz)), 1));
   const rows: Row[] | null = board?.rows ?? null;
   const pending = board?.pending ?? [];
 
@@ -282,7 +289,8 @@ function TeamDay() {
                 {g.items.map((e) => (
                   <PersonCard key={e.p!.id} e={e} tz={tz} nowMs={now} position={e.p!.position_id ? positions.get(e.p!.position_id) : undefined}
                     pending={pendingFor(e.p!.id)} onAdjust={() => setAdjusting(e.r)} statuses={statusOf(e.p!.id)}
-                    task={taskOf(e.p!.id)} taskCount={taskCountOf(e.p!.id)} />
+                    task={taskOf(e.p!.id)} taskCount={taskCountOf(e.p!.id)}
+                    booked={bookedOf(e.p!.id)} onBook={canBook && e.r.shift?.break_minutes ? () => setBooking(e.p!) : undefined} />
                 ))}
               </div>
             </section>
@@ -309,7 +317,8 @@ function TeamDay() {
                   {tasksOn && <span className="min-w-0 pr-3"><WorkingOn row={taskOf(p!.id)} count={taskCountOf(p!.id)} now={now} compact /></span>}
                   <span className="tabular-nums">{fmtClock(r.day?.clock_in, tz)}</span>
                   <span className="tabular-nums">{fmtClock(r.day?.clock_out, tz)}</span>
-                  <span className="tabular-nums text-text-2">{r.day?.clock_in ? `${fmtMins(breakUsed)}${r.shift?.break_minutes ? ` / ${fmtMins(r.shift.break_minutes)}` : ""}` : "–"}</span>
+                  <span className="tabular-nums text-text-2">{r.day?.clock_in ? `${fmtMins(breakUsed)}${r.shift?.break_minutes ? ` / ${fmtMins(r.shift.break_minutes)}` : ""}` : "–"}
+                    {bookedOf(p!.id).map((b) => <span key={b.id} title={`Booked ${breakTimes(b, tz)}`} className="block truncate text-[11px] text-text-3">Booked {fmtClock(b.starts_at, tz)}</span>)}</span>
                   <span className="tabular-nums text-text-2">{r.day?.clock_in ? fmtMins(meetingUsed) : "–"}</span>
                   <span className="tabular-nums">{r.day?.clock_in ? fmtMins(worked) : "–"}</span>
                   <Flags flags={flags.filter((f) => f.kind !== "absent")} />
@@ -326,6 +335,7 @@ function TeamDay() {
           date={date} tz={tz} shift={adjusting.shift} day={adjusting.day} breaks={adjusting.breaks}
           onFullDay={() => setEditing(adjusting)} />
       )}
+      {booking && <BreakDialog person={booking} date={date} now={now} onClose={() => setBooking(null)} />}
       {editing && (
         <DayEditor open onOpenChange={(v) => !v && setEditing(null)} mode="lead"
           person={people.get(editing.person_id!) ?? { id: editing.person_id!, display_name: "Someone" }}
@@ -352,9 +362,10 @@ type CardData = {
   r: Row; p?: Person; state: AttState; tile: Tile; flags: { kind: string; text: string }[];
   worked: number; breakUsed: number; meetingUsed: number;
 };
-function PersonCard({ e, tz, nowMs, position, pending, onAdjust, statuses, task, taskCount }: {
+function PersonCard({ e, tz, nowMs, position, pending, onAdjust, statuses, task, taskCount, booked, onBook }: {
   e: CardData; tz: string; nowMs: number; position?: string; pending: AttCorrection | null; onAdjust: () => void; statuses: PersonStatus[];
   task: TaskPresenceRow | null; taskCount: { done: number; total: number } | null;
+  booked: BreakBooking[]; onBook?: () => void;
 }) {
   const { r, p, state, tile, flags, worked, breakUsed, meetingUsed } = e;
   const status = tile === "leave" ? { text: cellText(r.cell), tone: "bg-accent/12 text-accent" }
@@ -382,6 +393,16 @@ function PersonCard({ e, tz, nowMs, position, pending, onAdjust, statuses, task,
         <CalendarDays size={12} className="text-text-3" />
         {r.shift ? <>{fmtClock(r.shift.start, tz)} – {fmtClock(r.shift.end, tz)} <Where shift={r.shift} /></> : <span className="text-text-3">{cellText(r.cell)}</span>}
       </div>
+      {(booked.length > 0 || onBook) && (
+        <div className="mt-1.5 flex min-h-6 items-center gap-2 text-[12px] text-text-2">
+          <Coffee size={12} className="shrink-0 text-text-3" />
+          <span className={cn("min-w-0 truncate tabular-nums", !booked.length && "text-text-3")}>
+            {booked.length ? `Break booked ${booked.map((b) => breakTimes(b, tz)).join(", ")}` : "No break booked"}
+          </span>
+          {onBook && <button type="button" onClick={onBook} aria-label={`${booked.length ? "Change" : "Book"} ${p!.display_name}'s break`}
+            className="press ml-auto shrink-0 font-medium text-accent hover:underline">{booked.length ? "Change" : "Book"}</button>}
+        </div>
+      )}
 
       <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2">
         <Mini label="Session" value={day?.clock_in ? fmtMins(session) : "0m"} />
@@ -447,9 +468,13 @@ function EveryonePlatforms() {
   const now = useNow(15_000);
   const taskFeed = useTodayTaskFeed(workspace.id, todayIn(workspace.timezone));
   const people = useMemo(() => (data?.people ?? []).filter((p) => p.active && p.workspace_id === workspace.id), [data, workspace.id]);
+  const today = todayIn(workspace.timezone);
+  const { data: booked } = useBreakBookings(workspace.id, today, today);
+  const breaks = new Map<string, string>();
+  for (const b of booked ?? []) if (breakEnd(b) > now) breaks.set(b.person_id, [breaks.get(b.person_id), breakTimes(b, workspace.timezone)].filter(Boolean).join(", "));
   const positions = useMemo(() => new Map((data?.positions ?? []).map((p) => [p.id, p.name])), [data]);
   // Only the people list is needed to draw the page; statuses and tasks fill in when (and if) they arrive.
-  return <TeamPlatforms board={presence} tasks={taskFeed} people={people} teams={data?.teams ?? []} positions={positions} now={now} loading={!data} />;
+  return <TeamPlatforms breaks={breaks} board={presence} tasks={taskFeed} people={people} teams={data?.teams ?? []} positions={positions} now={now} loading={!data} />;
 }
 
 // ── Mine: one week, yourself ──

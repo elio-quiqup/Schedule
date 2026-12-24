@@ -4,7 +4,7 @@
 import { useCallback, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import * as Popover from "@radix-ui/react-popover";
-import { ArrowLeftRight, Bell, CalendarCheck2, CalendarDays, ClipboardList, Clock3, Megaphone, TimerReset, UserRoundMinus, type LucideIcon } from "lucide-react";
+import { ArrowLeftRight, Bell, CalendarCheck2, CalendarDays, ClipboardList, Clock3, Megaphone, TimerReset, UserRoundMinus, type LucideIcon, Coffee } from "lucide-react";
 import { formatDistanceToNowStrict, parseISO } from "date-fns";
 import { supabase } from "@/lib/supabase/client";
 import { onTableChange } from "@/lib/supabase/live";
@@ -15,7 +15,7 @@ import { cn } from "@/lib/cn";
 type Notification = { id: string; kind: string; title: string; body: string | null; href: string | null; created_at: string; read_at: string | null };
 const ICONS: Record<string, LucideIcon> = {
   schedule_published: CalendarDays, schedule_changed: CalendarDays, swap: ArrowLeftRight, correction: Clock3, task: ClipboardList, fixed_off: CalendarCheck2,
-  announcement: Megaphone, overtime: TimerReset, half_day: UserRoundMinus,
+  announcement: Megaphone, overtime: TimerReset, half_day: UserRoundMinus, break: Coffee,
 };
 const SHOWN = 40;
 

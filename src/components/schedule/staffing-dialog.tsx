@@ -12,13 +12,14 @@ import { Select } from "../pickers";
 import { useApp } from "../app-context";
 import { supabase } from "@/lib/supabase/client";
 import { cn } from "@/lib/cn";
-import { can, type Assignment } from "@/lib/types";
+import { can, type Assignment, type ShiftTemplate } from "@/lib/types";
 import type { WorkspaceData } from "@/lib/use-workspace-data";
 import { allowedTemplates } from "@/lib/preferences";
 import { defaultCoverage, defaultStaffing, type MinMax, type WeekOverrides } from "@/lib/week-staffing";
 import { weekLoad } from "@/lib/week-load";
 import { LoadRows, LoadWarnings } from "../staffing-load";
 import { HourRows } from "../hour-rows";
+import { breakMinute, useBreakBookings } from "@/lib/breaks";
 import { alpha, cellKey } from "./logic";
 
 const WD_OF_INDEX = (i: number) => (i + 1) % 7; // board columns are Mon..Sun; weekday 0 = Sunday
@@ -57,6 +58,16 @@ export function StaffingDialog({
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const tpls = allowedTemplates({ team_id: team }, data);
+  const { data: bookings } = useBreakBookings(workspace.id, days[0], days[6]);
+  /** Breaks booked by this team's people on one shift and day, one list per person. */
+  const bookedOn = (t: ShiftTemplate, d: string) => {
+    const by = new Map<string, { start: number; minutes: number }[]>();
+    for (const b of bookings ?? []) {
+      if (b.date !== d || cells.get(cellKey(b.person_id, d))?.shift_template_id !== t.id || !crew.some((p) => p.id === b.person_id)) continue;
+      by.set(b.person_id, [...(by.get(b.person_id) ?? []), { start: breakMinute(b, workspace.timezone, t.segments[0].start), minutes: b.minutes }]);
+    }
+    return [...by.values()];
+  };
   const getS = (tpl: string, wd: number): MinMax => staff.get(sKey(team, tpl, wd)) ?? saved.s.get(sKey(team, tpl, wd)) ?? defaultStaffing(data, team, tpl, wd);
   const getC = (wd: number): number | null => {
     const k = cKey(team, wd);
@@ -242,7 +253,7 @@ export function StaffingDialog({
             <HourRows
               team={team}
               limit={data.teamRules.find((r) => r.team_id === team)?.warn_left}
-              days={days.map((d, i) => ({ weekday: WD_OF_INDEX(i), date: d, shifts: tpls.map((t) => ({ template: t, people: getS(t.id, WD_OF_INDEX(i)).min ?? 0 })) }))}
+              days={days.map((d, i) => ({ weekday: WD_OF_INDEX(i), date: d, shifts: tpls.map((t) => ({ template: t, people: getS(t.id, WD_OF_INDEX(i)).min ?? 0, booked: bookedOn(t, d) })) }))}
             />
           </tbody>
         </table>

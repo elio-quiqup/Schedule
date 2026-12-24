@@ -15,6 +15,8 @@ export type Task = {
   blocked_reason: string | null; pause_cause: PauseCause | null; checklist: ChecklistItem[]; skill_ids: string[];
   /** Takes the person off chats and calls, so starting it can warn when few teammates are left. */
   offline: boolean;
+  /** One person's part of a task that everyone on shift in the team does. */
+  team_wide?: boolean;
   /** When to start it. due_at is the deadline; a task can have either, both or neither. */
   start_at: string | null;
   source: "quick" | "recurring" | "copy" | "one_off";
@@ -34,6 +36,8 @@ export type TaskTemplate = {
   sort: number; archived: boolean; offline: boolean;
   /** When to start it. due_time is the deadline. */
   start_time: string | null;
+  /** Everyone on shift in the team gets their own part of it. */
+  team_wide?: boolean;
 };
 export type TaskSkill = { id: string; workspace_id: string; name: string; color: string; sort: number; archived: boolean };
 /** working: true/false from the published schedule, null when nothing is published for that day. */
@@ -164,6 +168,53 @@ export function planAssign(
     }
   }
   return { pairs, skipped };
+}
+
+/** Whole-team tasks go to everyone on shift in the task's team, whoever is ticked: one part per person.
+ *  working null = nothing is published for that day, so the whole team counts. */
+export function planTeamWide(
+  templates: { id: string; team_id: string | null }[],
+  people: { id: string; team_id: string | null; working: boolean | null }[],
+  existing: { template_id: string | null; assignee_id: string | null }[],
+): { pairs: { template_id: string; assignee_id: string }[]; skipped: number } {
+  const has = new Set(existing.map((e) => `${e.template_id}|${e.assignee_id}`));
+  const pairs: { template_id: string; assignee_id: string }[] = [];
+  let skipped = 0;
+  for (const t of templates) {
+    const mine = people.filter((p) => p.team_id === t.team_id && p.working !== false && !has.has(`${t.id}|${p.id}`));
+    if (!mine.length) skipped++;
+    for (const p of mine) pairs.push({ template_id: t.id, assignee_id: p.id });
+  }
+  return { pairs, skipped };
+}
+
+// ── Whole-team tasks: many parts, one card ──
+/** Everyone's parts of the same task on the same day, shown as one. */
+export type TeamTask = { key: string; status: TaskStatus; done: number; parts: Task[]; first: Task };
+
+/** To do until somebody starts, Done when everyone has finished, Not done when the day closed on somebody. */
+export function teamTaskStatus(parts: Task[]): TaskStatus {
+  if (parts.every((t) => t.status === "done")) return "done";
+  if (parts.every((t) => t.status === "todo")) return "todo";
+  return parts.every((t) => t.status === "done" || t.status === "not_done") ? "not_done" : "in_progress";
+}
+
+export function splitTeamTasks(tasks: Task[]): { groups: TeamTask[]; rest: Task[] } {
+  const by = new Map<string, Task[]>(), rest: Task[] = [];
+  for (const t of tasks) {
+    if (!t.team_wide || !t.template_id) { rest.push(t); continue; }
+    const key = `${t.template_id}|${t.date}`;
+    by.set(key, [...(by.get(key) ?? []), t]);
+  }
+  const groups = [...by].map(([key, parts]) => ({ key, status: teamTaskStatus(parts), done: parts.filter((t) => t.status === "done").length, parts, first: parts[0] }));
+  return { groups: groups.sort((a, b) => a.first.title.localeCompare(b.first.title)), rest };
+}
+
+/** "2 working on it · 3 not started" */
+export function teamTaskLine(parts: Task[]): string {
+  const n = (...s: TaskStatus[]) => parts.filter((t) => s.includes(t.status)).length;
+  return ([[n("in_progress"), "working on it"], [n("paused"), "paused"], [n("blocked"), "blocked"], [n("todo"), "not started"], [n("not_done"), "not done"]] as const)
+    .filter(([k]) => k > 0).map(([k, w]) => `${k} ${w}`).join(" · ");
 }
 
 // ── Lists ──

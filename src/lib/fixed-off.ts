@@ -11,7 +11,9 @@ export type FixedOffSettings = {
 };
 export type TeamRule = { team_id: string; fixed_off_cap: number | null; dayoff_weekdays: number[] | null;
   /** Warn before a break or task when this many teammates or fewer would be left. null or missing = no warning. */
-  warn_left?: number | null };
+  warn_left?: number | null;
+  /** How many can be on a booked break at once. */
+  max_breaks?: number };
 export type FixedDayOff = {
   id: string; workspace_id: string; person_id: string; team_id: string | null; month: string; date: string;
   source: "agent" | "lead" | "auto"; created_by: string | null; created_at: string;

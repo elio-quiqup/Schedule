@@ -90,14 +90,14 @@ export function SwapsView() {
         <ScheduleTabs current="swaps" />
         {me.team_id && <Button size="sm" variant="primary" className="ml-auto" onClick={() => setAsking(true)}><Plus size={14} /> Request a swap</Button>}
       </div>
-      <p className="mt-3 max-w-3xl text-[13px] text-text-2">
+      <p className="mt-3 text-[13px] text-text-2">
         Swap one or two days with someone in your team. They accept first, then a team lead or manager approves it. Only published days can be swapped, and a swap doesn&apos;t change anyone&apos;s owed points.
       </p>
 
       {!data || !list ? (
         <div className="mt-5 grid gap-2">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-16" />)}</div>
       ) : (
-        <div className="mt-5 grid max-w-4xl gap-4">
+        <div className="mt-5 grid grid-cols-[minmax(0,1fr)] gap-4">
           {incoming.length > 0 && (
             <Card title="Asked of you" description="A teammate wants to swap with you. If you accept, it goes to a team lead to approve.">
               <div className="grid gap-2">

@@ -7,17 +7,20 @@ import { useApp } from "../app-context";
 import { cn } from "@/lib/cn";
 import { fmtClock } from "@/lib/attendance";
 import {
-  fmtDuration, lateFor, sortTasks, workedSeconds, type Actor, type Task,
+  fmtDuration, lateFor, sortTasks, workedSeconds, type Actor, type Task, type TeamTask,
 } from "@/lib/tasks";
 import type { Person, Team } from "@/lib/types";
+import { TeamTaskRow } from "./team-task";
 import { Avatar, PriorityFlag, StatusChip, TaskActions, focusTask, keepFocus, stoppedWhy } from "./task-bits";
 
 const COLS = "min-w-[1160px] grid-cols-[minmax(0,2.4fr)_minmax(0,1.3fr)_minmax(0,1.1fr)_0.9fr_0.75fr_156px_1fr_168px]";
 
 export function TaskList({
-  tasks, people, teams, actor, now, onOpen, onChanged, groupBy = "team",
+  tasks, groups: whole = [], people, teams, actor, now, onOpen, onOpenGroup, onChanged, groupBy = "team",
 }: {
-  tasks: Task[]; people: Person[]; teams: Team[]; actor: Actor; now: number;
+  tasks: Task[];
+  /** Whole-team tasks: one row each, first in their team. */ groups?: TeamTask[]; onOpenGroup?: (key: string) => void;
+  people: Person[]; teams: Team[]; actor: Actor; now: number;
   onOpen: (taskId: string) => void;
   /** Gets the updated task after a button press, before the list refreshes. */
   onChanged?: (task: Task) => void;
@@ -30,12 +33,12 @@ export function TaskList({
   const teamsById = useMemo(() => new Map(teams.map((t) => [t.id, t])), [teams]);
   const groups = useMemo(() => {
     const sorted = sortTasks(tasks, now);
-    if (groupBy === "none") return [{ id: "all", name: "", color: "", items: sorted }];
+    if (groupBy === "none") return [{ id: "all", name: "", color: "", items: sorted, whole }];
     const known = (t: Task) => (t.team_id && teamsById.has(t.team_id) ? t.team_id : "");
     return [...teams.map((t) => ({ id: t.id, name: t.name, color: t.color })), { id: "", name: "No team", color: "#8a8a8a" }]
-      .map((g) => ({ ...g, items: sorted.filter((t) => known(t) === g.id) }))
-      .filter((g) => g.items.length > 0);
-  }, [tasks, teams, teamsById, groupBy, now]);
+      .map((g) => ({ ...g, items: sorted.filter((t) => known(t) === g.id), whole: whole.filter((w) => known(w.first) === g.id) }))
+      .filter((g) => g.items.length + g.whole.length > 0);
+  }, [tasks, whole, teams, teamsById, groupBy, now]);
 
   return (
     <div className="mt-3 overflow-x-auto rounded-2xl border border-line bg-surface">
@@ -46,9 +49,10 @@ export function TaskList({
         <div key={g.id || "none"}>
           {groupBy === "team" && (
             <div className="flex min-w-[1160px] items-center gap-2 border-b border-line bg-surface-2/60 px-4 py-1.5 text-[12px] font-semibold">
-              <span className="size-2 rounded-full" style={{ background: g.color }} />{g.name}<span className="font-normal text-text-3">{g.items.length}</span>
+              <span className="size-2 rounded-full" style={{ background: g.color }} />{g.name}<span className="font-normal text-text-3">{g.items.length + g.whole.length}</span>
             </div>
           )}
+          {g.whole.map((w) => <TeamTaskRow key={w.key} g={w} cols={COLS} tz={tz} people={peopleById} team={teamsById.get(w.first.team_id ?? "")} onOpen={() => onOpenGroup?.(w.key)} />)}
           {g.items.map((t) => {
             const assignee = t.assignee_id ? peopleById.get(t.assignee_id) : null;
             const team = t.team_id ? teamsById.get(t.team_id) : undefined;

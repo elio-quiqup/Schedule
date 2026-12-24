@@ -60,3 +60,18 @@ describe("tasks that take someone off chats and calls", () => {
     expect(r.noEstimate).toEqual(["OSC"]);
   });
 });
+
+describe("booked breaks", () => {
+  const shift = { segments: [{ start: "09:00", end: "18:00" }], break_minutes: 60, people: 2 };
+  const away = (c: ReturnType<typeof hourCoverage>, h: number) => c.find((x) => x.hour === h)!.onBreak;
+  it("stay where they were booked, and nobody goes on break in the last two hours", () => {
+    const both = hourCoverage([{ ...shift, booked: [[{ start: 720, minutes: 60 }], [{ start: 720, minutes: 60 }]] }], []);
+    expect([away(both, 12), both.reduce((n, c) => n + c.onBreak, 0)]).toEqual([2, 2]);
+    const guessed = hourCoverage([shift], []);
+    expect([away(guessed, 16), away(guessed, 17)]).toEqual([0, 0]);
+  });
+  it("use the shift's own allowed times for the rest", () => {
+    const c = hourCoverage([{ ...shift, people: 1, break_from: "13:00", break_until: "14:00" }], []);
+    expect(c.filter((x) => x.onBreak).map((x) => x.hour)).toEqual([13]);
+  });
+});

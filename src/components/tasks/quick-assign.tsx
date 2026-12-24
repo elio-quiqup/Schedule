@@ -19,7 +19,7 @@ import { cn } from "@/lib/cn";
 import { todayIn } from "@/lib/attendance";
 import { useWorkspaceData } from "@/lib/use-workspace-data";
 import { taskRpc, useTaskPeople, useTaskSkills, useTaskTemplates, useTasks } from "@/lib/tasks-data";
-import { fmtDuration, planAssign, rankAgents, type TaskTemplate } from "@/lib/tasks";
+import { fmtDuration, planAssign, planTeamWide, rankAgents, type TaskTemplate } from "@/lib/tasks";
 
 type Mode = "each" | "spread" | "open";
 const TEAM_KEY = "tasks-assign-team";
@@ -110,12 +110,16 @@ export function QuickAssign({
     for (const t of existing ?? []) if (t.template_id) m.set(t.template_id, (m.get(t.template_id) ?? 0) + 1);
     return m;
   }, [existing]);
+  // Whole-team tasks go to everyone on shift in their team, whoever is ticked.
+  const whole = pickedList.filter((t) => t.team_wide), rest = pickedList.filter((t) => !t.team_wide);
   const plan = useMemo(() => planAssign(
-    mode, pickedList.map((t) => ({ id: t.id, team_id: t.team_id })),
+    mode, pickedList.filter((t) => !t.team_wide).map((t) => ({ id: t.id, team_id: t.team_id })),
     mode === "open" ? [] : whoList.map((p) => ({ id: p.person_id, name: p.person.display_name, load: p.load, team_id: p.person.team_id })),
     (existing ?? []).map((t) => ({ template_id: t.template_id, assignee_id: t.assignee_id })),
   ), [mode, pickedList, whoList, existing]);
-  const count = plan.pairs.length;
+  const teamPlan = planTeamWide(whole, people.map((p) => ({ id: p.person_id, team_id: p.person.team_id, working: p.working })), existing ?? []);
+  const needPeople = rest.length > 0 && mode !== "open" && whoList.length === 0;
+  const count = needPeople ? 0 : plan.pairs.length + teamPlan.pairs.length, skipped = plan.skipped + teamPlan.skipped;
 
   const today = todayIn(workspace.timezone);
   const isToday = date === today;
@@ -141,13 +145,14 @@ export function QuickAssign({
     setSaving(false);
     if (!r.ok) { toast.error("Couldn't assign the tasks", { description: r.error }); return; }
     // Keep the people and the mode ticked: the next batch usually goes to the same group.
-    setResult({ created: Number(r.data?.created) || 0, skipped: Number(r.data?.skipped) || 0, mode });
+    setResult({ created: Number(r.data?.created) || 0, skipped: Number(r.data?.skipped) || 0, mode: rest.length ? mode : "each" });
     setPicked(new Set());
   }
 
   const templateLine = (t: TaskTemplate) => {
     const n = already.get(t.id) ?? 0;
     return [
+      t.team_wide ? "Everyone on shift" : null,
       templateTimes(t),
       t.est_minutes ? fmtDuration(t.est_minutes * 60) : null,
       t.checklist.length ? plural(t.checklist.length, "step") : null,
@@ -190,19 +195,20 @@ export function QuickAssign({
     </p>
   ) : pickedList.length === 0 ? (
     <p className="text-[13px] text-text-3">Tick the tasks to assign.</p>
-  ) : mode !== "open" && whoList.length === 0 ? (
-    <p className="text-[13px] text-text-3">{plural(pickedList.length, "task")} ticked. Now tick who gets {pickedList.length === 1 ? "it" : "them"}.</p>
+  ) : needPeople ? (
+    <p className="text-[13px] text-text-3">{plural(pickedList.length, "task")} ticked. Now tick who gets {rest.length === 1 ? (whole.length ? "the one that isn't for the whole team" : "it") : "them"}.</p>
   ) : (
     <div>
       <p className="text-[13px] font-medium">
         {count === 0 ? "Nothing to create" : `Creates ${plural(count, "task")}`}
-        {plan.skipped > 0 && <span className="font-normal text-text-2"> · {plan.skipped} already assigned, skipped</span>}
+        {skipped > 0 && <span className="font-normal text-text-2"> · {skipped} already assigned, skipped</span>}
       </p>
-      <p className="text-[12px] text-text-3">
+      {whole.length > 0 && <p className="text-[12px] text-text-3">{whole.map((t) => t.title).join(", ")}: {teamPlan.pairs.length ? `one part for everyone on shift in the team (${teamPlan.pairs.length})` : "everyone on shift already has their part"}</p>}
+      {rest.length > 0 && <p className="text-[12px] text-text-3">
         {mode === "open" ? "Nobody owns them yet. People in each task's team can take one."
-          : mode === "each" ? `${plural(pickedList.length, "task")} for each of ${plural(whoList.length, "person", "people")}`
-          : `${plural(pickedList.length, "task")} shared between ${plural(whoList.length, "person", "people")}: same team first, lightest load first`}
-      </p>
+          : mode === "each" ? `${plural(rest.length, "task")} for each of ${plural(whoList.length, "person", "people")}`
+          : `${plural(rest.length, "task")} shared between ${plural(whoList.length, "person", "people")}: same team first, lightest load first`}
+      </p>}
       {mode === "spread" && plan.pairs.length > 0 && (
         <p className="mt-0.5 truncate text-[12px] text-text-2" title={spreadLine}>{spreadLine}</p>
       )}
@@ -216,7 +222,7 @@ export function QuickAssign({
         <div className="min-w-0 flex-1" role="status" aria-live="polite">{preview}</div>
         <Button variant="ghost" disabled={saving} onClick={() => onOpenChange(false)}>{result ? "Done" : "Close"}</Button>
         <Button variant="primary" loading={saving} disabled={count === 0} onClick={assign}>
-          {mode === "open" ? `Create ${plural(count, "open task")}` : `Assign ${plural(count, "task")}`}{!isToday && ` for ${dayLabel}`}
+          {mode === "open" && !whole.length ? `Create ${plural(count, "open task")}` : `Assign ${plural(count, "task")}`}{!isToday && ` for ${dayLabel}`}
         </Button>
       </>}>
       {wsError && !wsData ? retry(`Couldn't load the workspace: ${wsError}`, reloadWs) : (
@@ -239,7 +245,7 @@ export function QuickAssign({
             </div>
           </div>
 
-          <div className="mt-3 grid items-start gap-5 min-[760px]:grid-cols-2">
+          <div className="mt-3 grid items-start gap-5 *:min-w-0 min-[760px]:grid-cols-2">
             {/* ── Tasks ── */}
             <section className="min-w-0" aria-label="Tasks to assign">
               <div className="sticky top-0 z-10 bg-surface pb-2">
@@ -268,7 +274,7 @@ export function QuickAssign({
                     {needle ? "No task matches that search." : "This team has no templates yet. Pick another team, or add some in Templates."}
                   </p>
                 ) : (
-                  <div className="grid gap-3">
+                  <div className="grid grid-cols-1 gap-3">
                     {groups.map((g) => (
                       <div key={g.team.id}>
                         {activeTeam === "all" && (

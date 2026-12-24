@@ -128,8 +128,9 @@ export function PlatformChips({ statuses, now, className, stacked }: { statuses:
 type Busy = "all" | "working" | "free";
 /** Everyone's view: what teammates are working on and who's available where, by team. No attendance details.
  *  Works with no platform connected (board undefined or without sources) and with no task feed. */
-export function TeamPlatforms({ board, tasks, people, teams, positions, now, loading }: {
+export function TeamPlatforms({ board, tasks, people, teams, positions, now, loading, breaks }: {
   board: PresenceBoard | undefined; tasks?: TaskPresence; people: Person[]; teams: Team[]; positions: Map<string, string>; now: number; loading: boolean;
+  /** Person → their booked breaks still to come today, as text. */ breaks?: Map<string, string>;
 }) {
   const [q, setQ] = useState("");
   const [team, setTeam] = useState("all");
@@ -196,6 +197,7 @@ export function TeamPlatforms({ board, tasks, people, teams, positions, now, loa
                       <span className="block truncate text-[13px] font-medium">{p.display_name}</span>
                       <span className="block truncate text-[12px] text-text-3">{(p.position_id && positions.get(p.position_id)) || "No position"}</span>
                       <WorkingOn row={task} count={count} now={now} compact hideAttendance className="mt-1" />
+                      {breaks?.get(p.id) && <span className="mt-1 block truncate text-[12px] tabular-nums text-text-2">Break booked {breaks.get(p.id)}</span>}
                     </span>
                     <PlatformChips statuses={statuses} now={now} stacked className="max-w-[50%]" />
                   </div>

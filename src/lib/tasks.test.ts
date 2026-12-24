@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import {
   BOARD_STATUSES, PRIORITY_ORDER, STATUS_LABEL, allowedActions, canDrop, currentTaskFor, describeEvent, filterTasks,
-  fmtDuration, groupByStatus, isOverdue, lateFor, nextStatus, planAssign, rankAgents, recursOn, sortTasks, workedSeconds,
+  fmtDuration, groupByStatus, isOverdue, lateFor, nextStatus, planAssign, planTeamWide, rankAgents, recursOn, sortTasks, splitTeamTasks, teamTaskLine, workedSeconds,
   type Actor, type Task, type TaskAction, type TaskPresence, type TaskStatus, type TaskTemplate,
 } from "./tasks";
 
@@ -354,5 +354,25 @@ describe("describeEvent", () => {
     expect(ev("created")).toBe("Elio created this task");
     expect(ev("created", { skipped_person: "ahmad" }, null)).toBe("Created from a repeating template. Ahmad is not scheduled that day, so it was left open");
     expect(ev("something_new")).toBe("Elio something new");
+  });
+});
+
+describe("whole-team tasks", () => {
+  const part = (assignee_id: string, status: TaskStatus, over: Partial<Task> = {}) => task({ assignee_id, status, team_wide: true, template_id: "fleet", ...over });
+  const one = (...s: TaskStatus[]) => splitTeamTasks(s.map((x, i) => part(`p${i}`, x))).groups[0];
+  it("are one card per day, and leave other tasks alone", () => {
+    const { groups, rest } = splitTeamTasks([part("a", "done"), task(), part("b", "todo"), part("a", "todo", { date: "2026-12-16" })]);
+    expect(groups.map((g) => [g.done, g.parts.length])).toEqual([[1, 2], [0, 1]]);
+    expect(rest).toHaveLength(1);
+  });
+  it("are done only when everyone is, and not done when the day closed on somebody", () => {
+    expect([one("todo", "todo"), one("done", "todo"), one("done", "done"), one("done", "not_done"), one("blocked", "todo")].map((g) => g.status))
+      .toEqual(["todo", "in_progress", "done", "not_done", "in_progress"]);
+    expect(teamTaskLine(one("done", "todo", "in_progress", "todo").parts)).toBe("1 working on it · 2 not started");
+  });
+  it("go to everyone on shift in the team who has no part yet", () => {
+    const people = [{ id: "a", team_id: CS, working: true }, { id: "b", team_id: CS, working: false }, { id: "c", team_id: CS, working: null }, { id: "d", team_id: FF, working: true }];
+    expect(planTeamWide([{ id: "t", team_id: CS }], people, [{ template_id: "t", assignee_id: "a" }])).toEqual({ pairs: [{ template_id: "t", assignee_id: "c" }], skipped: 0 });
+    expect(planTeamWide([{ id: "t", team_id: "x" }], people, [])).toEqual({ pairs: [], skipped: 1 });
   });
 });

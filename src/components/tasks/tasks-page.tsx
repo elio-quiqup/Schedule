@@ -25,7 +25,7 @@ import { todayIn } from "@/lib/attendance";
 import { useWorkspaceData } from "@/lib/use-workspace-data";
 import { taskRpc, useTaskBacklog, useTasks, useTasksLive } from "@/lib/tasks-data";
 import {
-  BOARD_STATUSES, PRIORITY_LABEL, PRIORITY_ORDER, STATUS_LABEL, filterTasks, type Actor, type Task, type TaskPriority, type TaskStatus,
+  BOARD_STATUSES, PRIORITY_LABEL, PRIORITY_ORDER, STATUS_LABEL, filterTasks, splitTeamTasks, type Actor, type Task, type TaskPriority, type TaskStatus,
 } from "@/lib/tasks";
 import { Avatar, StatusChip, TimeFields, timesBad, useNow } from "./task-bits";
 import { TaskBoard, useFreshTasks } from "./task-board";
@@ -33,6 +33,7 @@ import { TaskList } from "./task-list";
 import { MyTasks } from "./my-tasks";
 import { QuickAssign } from "./quick-assign";
 import { TaskSheet } from "./task-sheet";
+import { TeamTaskSheet } from "./team-task";
 import { TemplatesView } from "./templates-view";
 
 type Tab = "mine" | "all" | "templates";
@@ -172,8 +173,15 @@ function AllTasks({
   const personValue = person === "all" || person === "open" || people.some((p) => p.id === person) ? person : "all";
   const shown = useMemo(() => {
     const byTeam = (tasks ?? []).filter((t) => teamValue === "all" || (teamValue === NO_TEAM ? !t.team_id || !teamIds.has(t.team_id) : t.team_id === teamValue));
-    return filterTasks(byTeam, { person: personValue, statuses: status === "all" ? undefined : [status as TaskStatus], q });
+    const statuses = status === "all" ? undefined : [status as TaskStatus];
+    // One person picked: their own part is an ordinary task of theirs. Otherwise a whole-team task is one card.
+    if (personValue !== "all") return { tasks: filterTasks(byTeam, { person: personValue, statuses, q }), groups: [] };
+    const { groups, rest } = splitTeamTasks(filterTasks(byTeam, { q }));
+    return { tasks: filterTasks(rest, { statuses }), groups: groups.filter((g) => !statuses || statuses.includes(g.status)) };
   }, [tasks, teamValue, teamIds, personValue, status, q]);
+  const all = useMemo(() => splitTeamTasks(tasks ?? []), [tasks]);
+  const total = all.rest.length + all.groups.length, count = shown.tasks.length + shown.groups.length;
+  const [groupKey, setGroupKey] = useState<string | null>(null);
   const filtered = q.trim() !== "" || teamValue !== "all" || personValue !== "all" || status !== "all";
   const clear = () => { setQ(""); setTeam("all"); setPerson("all"); setStatus("all"); };
   const peopleOptions = useMemo(
@@ -221,7 +229,7 @@ function AllTasks({
       </div>
 
       <div className="mt-3 flex min-h-7 flex-wrap items-center gap-x-3 gap-y-2 text-[12px] text-text-3">
-        <span>{!tasks ? "Loading tasks…" : filtered ? `${shown.length} of ${tasks.length} tasks` : `${tasks.length} ${tasks.length === 1 ? "task" : "tasks"}`}</span>
+        <span>{!tasks ? "Loading tasks…" : filtered ? (personValue === "all" ? `${count} of ${total} tasks` : `${count} ${count === 1 ? "task" : "tasks"}`) : `${total} ${total === 1 ? "task" : "tasks"}`}</span>
         {filtered && tasks && <button onClick={clear} className="press rounded text-text-2 underline decoration-line-strong underline-offset-2 hover:text-text">Clear filters</button>}
         {backlogLink}
         <span className="ml-auto">Times in {workspace.timezone}</span>
@@ -253,16 +261,19 @@ function AllTasks({
             ) : "When your team lead assigns the day's work, it shows up here."}
           </Empty>
         </div>
-      ) : shown.length === 0 ? (
+      ) : count === 0 ? (
         <div className="mt-3 rounded-2xl border border-dashed border-line p-10 text-center text-[13px] text-text-3">
           <p>No tasks match.</p>
           <Button size="sm" variant="ghost" className="mt-2" onClick={clear}>Clear filters</Button>
         </div>
       ) : view === "board" ? (
-        <TaskBoard tasks={shown} people={everyone} teams={teams} actor={actor} now={now} onOpen={onOpen} onChanged={accept} />
+        <TaskBoard tasks={shown.tasks} groups={shown.groups} onOpenGroup={setGroupKey} people={everyone} teams={teams} actor={actor} now={now} onOpen={onOpen} onChanged={accept} />
       ) : (
-        <TaskList tasks={shown} people={everyone} teams={teams} actor={actor} now={now} onOpen={onOpen} onChanged={accept} />
+        <TaskList tasks={shown.tasks} groups={shown.groups} onOpenGroup={setGroupKey} people={everyone} teams={teams} actor={actor} now={now} onOpen={onOpen} onChanged={accept} />
       )}
+
+      <TeamTaskSheet group={all.groups.find((g) => g.key === groupKey) ?? null} people={everyone} now={now} manage={actor.manage}
+        onClose={() => setGroupKey(null)} onOpen={onOpen} />
 
       {actor.manage && (
         <>

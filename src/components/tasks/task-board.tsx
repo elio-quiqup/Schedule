@@ -13,9 +13,10 @@ import { okToGo } from "@/lib/availability";
 import { taskRpc } from "@/lib/tasks-data";
 import {
   BOARD_STATUSES, STATUS_LABEL, STATUS_TONE, canDrop, groupByStatus, sortTasks,
-  type Actor, type Task, type TaskAction, type TaskStatus,
+  type Actor, type Task, type TaskAction, type TaskStatus, type TeamTask,
 } from "@/lib/tasks";
 import type { Person, Team } from "@/lib/types";
+import { TeamTaskCard } from "./team-task";
 import { Avatar, BlockDialog, PriorityFlag, TaskActions, TaskMeta, focusTask, keepFocus } from "./task-bits";
 
 /** The listed tasks, each replaced by the copy a just-finished action returned when that copy is newer.
@@ -41,9 +42,11 @@ const DROP_HINT: Partial<Record<TaskAction, string>> = {
 };
 
 export function TaskBoard({
-  tasks, people, teams, actor, now, onOpen, onChanged,
+  tasks, groups = [], people, teams, actor, now, onOpen, onOpenGroup, onChanged,
 }: {
-  tasks: Task[]; people: Person[]; teams: Team[]; actor: Actor; now: number;
+  tasks: Task[];
+  /** Whole-team tasks: one card each, first in their column. */ groups?: TeamTask[]; onOpenGroup?: (key: string) => void;
+  people: Person[]; teams: Team[]; actor: Actor; now: number;
   onOpen: (taskId: string) => void;
   /** Gets the updated task after a move or a button press, before the list refreshes. */
   onChanged?: (task: Task) => void;
@@ -52,7 +55,7 @@ export function TaskBoard({
   const teamsById = useMemo(() => new Map(teams.map((t) => [t.id, t])), [teams]);
   const columns = useMemo(() => groupByStatus(tasks), [tasks]);
   // First, because it is what is left to look at on a day that has ended.
-  const shown = columns.not_done.length ? ["not_done" as const, ...BOARD_STATUSES] : BOARD_STATUSES;
+  const shown = columns.not_done.length || groups.some((g) => g.status === "not_done") ? ["not_done" as const, ...BOARD_STATUSES] : BOARD_STATUSES;
   const [dragId, setDragId] = useState<string | null>(null);
   const [over, setOver] = useState<TaskStatus | null>(null);
   const [moving, setMoving] = useState<Set<string>>(() => new Set());
@@ -82,12 +85,12 @@ export function TaskBoard({
     <div className="mt-3 snap-x snap-mandatory overflow-x-auto scroll-px-1 pb-2 md:snap-none">
       <div className={cn("grid gap-3", shown.length > 5 ? "min-w-[1340px] grid-cols-6" : "min-w-[1120px] grid-cols-5")}>
         {shown.map((status) => {
-          const items = sortTasks(columns[status], now);
+          const items = sortTasks(columns[status], now), whole = groups.filter((g) => g.status === status), count = items.length + whole.length;
           const action = dragged ? canDrop(dragged, status, actor) : null;
           const legal = !!action;
           const home = dragged?.status === status;
           return (
-            <section key={status} aria-label={`${STATUS_LABEL[status]}, ${items.length}`}
+            <section key={status} aria-label={`${STATUS_LABEL[status]}, ${count}`}
               onDragOver={(e) => {
                 if (!legal) return;
                 e.preventDefault();
@@ -109,13 +112,14 @@ export function TaskBoard({
               <header className="flex items-center gap-2 px-1.5 pb-2 pt-1">
                 <span className={cn("size-2 rounded-full", STATUS_TONE[status].dot)} />
                 <h2 className="text-[13px] font-semibold">{STATUS_LABEL[status]}</h2>
-                <span className="text-[12px] tabular-nums text-text-3">{items.length}</span>
+                <span className="text-[12px] tabular-nums text-text-3">{count}</span>
               </header>
               <div className="flex flex-1 flex-col gap-2">
                 {legal && (
                   <p className={cn("rounded-xl border border-dashed px-3 py-2.5 text-center text-[12px]",
                     over === status ? "border-accent/60 text-text" : "border-line-strong text-text-3")}>{DROP_HINT[action!]}</p>
                 )}
+                {whole.map((g) => <TeamTaskCard key={g.key} g={g} people={peopleById} team={teamsById.get(g.first.team_id ?? "")} onOpen={() => onOpenGroup?.(g.key)} />)}
                 {items.map((t) => {
                   const canDrag = !moving.has(t.id) && BOARD_STATUSES.some((s) => canDrop(t, s, actor));
                   return (
@@ -131,7 +135,7 @@ export function TaskBoard({
                       onDragEnd={endDrag} />
                   );
                 })}
-                {items.length === 0 && !legal && (
+                {count === 0 && !legal && (
                   <p className="px-3 py-6 text-center text-[12px] text-text-3">{EMPTY_HINT[status]}</p>
                 )}
               </div>

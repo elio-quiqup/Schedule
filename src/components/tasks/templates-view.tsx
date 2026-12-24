@@ -48,26 +48,26 @@ function namesText(names: string[]): string {
   return `${names.slice(0, 2).join(", ")} and ${names.length - 2} others`;
 }
 /** "Repeats Mon–Fri for Ahmad and Farah", or null when the template does not repeat. */
-function repeatSummary(weekdays: number[], names: string[], from: string | null, until: string | null): string | null {
+function repeatSummary(weekdays: number[], names: string[], from: string | null, until: string | null, teamWide = false): string | null {
   if (!weekdays.length) return null;
-  const who = names.length ? `for ${namesText(names)}` : "as an open task";
+  const who = teamWide ? "for everyone on shift" : names.length ? `for ${namesText(names)}` : "as an open task";
   const when = from && until ? `, from ${fmtDay(from)} to ${fmtDay(until)}` : from ? `, from ${fmtDay(from)}` : until ? `, until ${fmtDay(until)}` : "";
   return `Repeats ${daysText(weekdays)} ${who}${when}`;
 }
 
 type Draft = {
   id: string | null; archived: boolean; team_id: string; title: string; instructions: string; priority: TaskPriority;
-  start_time: string; due_time: string; est: string; checklist: string[]; skill_ids: string[]; offline: boolean;
+  start_time: string; due_time: string; est: string; checklist: string[]; skill_ids: string[]; offline: boolean; team_wide: boolean;
   weekdays: number[]; who: "people" | "open"; person_ids: string[]; from: string; until: string;
 };
 const blank = (team_id: string): Draft => ({
   id: null, archived: false, team_id, title: "", instructions: "", priority: "normal", start_time: "", due_time: "", est: "", checklist: [],
-  skill_ids: [], offline: true, weekdays: [], who: "people", person_ids: [], from: "", until: "",
+  skill_ids: [], offline: true, team_wide: false, weekdays: [], who: "people", person_ids: [], from: "", until: "",
 });
 const draftOf = (t: TaskTemplate): Draft => ({
   id: t.id, archived: t.archived, team_id: t.team_id, title: t.title, instructions: t.instructions ?? "", priority: t.priority,
   start_time: t.start_time?.slice(0, 5) ?? "", due_time: t.due_time?.slice(0, 5) ?? "", est: t.est_minutes ? String(t.est_minutes) : "", checklist: [...t.checklist],
-  skill_ids: [...t.skill_ids], offline: t.offline, weekdays: [...t.repeat_weekdays], who: t.repeat_weekdays.length && !t.repeat_person_ids.length ? "open" : "people",
+  skill_ids: [...t.skill_ids], offline: t.offline, team_wide: !!t.team_wide, weekdays: [...t.repeat_weekdays], who: t.repeat_weekdays.length && !t.repeat_person_ids.length ? "open" : "people",
   person_ids: [...t.repeat_person_ids], from: t.repeat_from ?? "", until: t.repeat_until ?? "",
 });
 
@@ -145,6 +145,7 @@ function TemplatesCard({ ws, teams, people, skills, ready }: { ws: string; teams
 
   const names = (ids: string[]) => ids.map((id) => peopleById.get(id)?.display_name).filter((n): n is string => !!n);
   const line = (t: TaskTemplate) => [
+    t.team_wide ? "Everyone on the team" : null,
     templateTimes(t),
     t.est_minutes ? fmtDuration(t.est_minutes * 60) : null,
     t.checklist.length ? plural(t.checklist.length, "step") : null,
@@ -179,9 +180,9 @@ function TemplatesCard({ ws, teams, people, skills, ready }: { ws: string; teams
       p_checklist: edit.checklist.map((s) => s.trim()).filter(Boolean), p_skill_ids: edit.skill_ids,
       p_repeat_weekdays: [...edit.weekdays].sort((a, b) => a - b),
       // The database refuses people who are no longer active here, so they are dropped.
-      p_repeat_person_ids: repeats && edit.who === "people" ? edit.person_ids.filter((id) => peopleById.has(id)) : [],
+      p_repeat_person_ids: repeats && !edit.team_wide && edit.who === "people" ? edit.person_ids.filter((id) => peopleById.has(id)) : [],
       p_repeat_from: repeats ? edit.from || null : null, p_repeat_until: repeats ? edit.until || null : null,
-      p_offline: edit.offline, p_start_time: edit.start_time || null,
+      p_offline: edit.offline, p_start_time: edit.start_time || null, p_team_wide: edit.team_wide,
     });
     setSaving(false);
     if (!r.ok) { toast.error("Couldn't save the template", { description: r.error }); return; }
@@ -227,7 +228,7 @@ function TemplatesCard({ ws, teams, people, skills, ready }: { ws: string; teams
                   <div className="divide-y divide-line rounded-xl border border-line">
                     {g.items.map((t) => {
                       const sub = line(t);
-                      const repeat = repeatSummary(t.repeat_weekdays, names(t.repeat_person_ids), t.repeat_from, t.repeat_until);
+                      const repeat = repeatSummary(t.repeat_weekdays, names(t.repeat_person_ids), t.repeat_from, t.repeat_until, t.team_wide);
                       return (
                         <div key={t.id} className={cn("flex items-center gap-1 pr-2", t.archived && "opacity-50")}>
                           <button type="button" onClick={() => setEdit(draftOf(t))} className="min-w-0 flex-1 px-3 py-2.5 text-left hover:bg-surface-2/50">
@@ -287,7 +288,7 @@ function Editor({ d, set, teams, people, skills, onSubmit }: {
   const gone = d.person_ids.filter((id) => !known.has(id)).length;
   const chosen = people.filter((p) => d.person_ids.includes(p.id));
   const repeats = d.weekdays.length > 0;
-  const summary = repeatSummary(d.weekdays, d.who === "people" ? chosen.map((p) => p.display_name) : [], d.from || null, d.until || null);
+  const summary = repeatSummary(d.weekdays, d.who === "people" ? chosen.map((p) => p.display_name) : [], d.from || null, d.until || null, d.team_wide);
   const setDays = (days: number[]) => patch({ weekdays: days });
   const step = (i: number, text: string) => patch({ checklist: d.checklist.map((s, j) => (j === i ? text : s)) });
   const move = (i: number, by: number) => {
@@ -336,6 +337,13 @@ function Editor({ d, set, teams, people, skills, onSubmit }: {
           <span className="block text-[12px] text-text-3">Starting it warns them if few teammates would be left. Turn off for work done between chats.</span>
         </span>
         <Switch checked={d.offline} onChange={(v) => patch({ offline: v })} label="Takes them off chats and calls" />
+      </label>
+      <label className="flex items-center justify-between gap-4 rounded-xl bg-surface-2 px-4 py-3">
+        <span>
+          <span className="block text-[13px] font-medium">Everyone on the team does this</span>
+          <span className="block text-[12px] text-text-3">Each person on shift that day starts and completes their own part. You see one card, like &ldquo;3 of 7 done&rdquo;.</span>
+        </span>
+        <Switch checked={d.team_wide} onChange={(v) => patch({ team_wide: v })} label="Everyone on the team does this" />
       </label>
 
       <Group label="Steps" hint="Each task gets its own copy to tick off.">
@@ -400,7 +408,7 @@ function Editor({ d, set, teams, people, skills, onSubmit }: {
 
         {repeats && (
           <>
-            <Group label="Who gets it">
+            {!d.team_wide && <Group label="Who gets it">
               <div>
                 <Segmented size="sm" value={d.who} onChange={(v) => patch({ who: v })} options={[
                   { value: "people", label: "Named people" },
@@ -421,7 +429,7 @@ function Editor({ d, set, teams, people, skills, onSubmit }: {
                   </p>
                 </>
               )}
-            </Group>
+            </Group>}
             <div className="grid grid-cols-2 gap-3">
               <Group label="From">{dateButton(d.from, (v) => patch({ from: v }), "Straight away", "Start date")}</Group>
               <Group label="Until">{dateButton(d.until, (v) => patch({ until: v }), "No end date", "End date")}</Group>
@@ -431,8 +439,8 @@ function Editor({ d, set, teams, people, skills, onSubmit }: {
         <p className={cn("flex items-start gap-1.5 text-[13px]", repeats ? "text-text" : "text-text-3")} role="status">
           <Repeat size={13} className="mt-0.5 shrink-0 text-text-3" />
           <span>
-            {summary ? `${summary}. If nobody finishes it, it closes as Not done when the day ends.` : "Does not repeat. Assign it by hand from Assign tasks."}
-            {repeats && d.who === "people" && chosen.length === 0 && " Pick people above to give it to them instead."}
+            {summary ? `${summary}. ${d.team_wide ? "Anyone who hasn't finished their part shows as Not done" : "If nobody finishes it, it closes as Not done"} when the day ends.` : "Does not repeat. Assign it by hand from Assign tasks."}
+            {repeats && !d.team_wide && d.who === "people" && chosen.length === 0 && " Pick people above to give it to them instead."}
           </span>
         </p>
       </div>

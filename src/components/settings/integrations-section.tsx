@@ -90,7 +90,7 @@ export function IntegrationsSection() {
     <div className="grid gap-6">
       <header>
         <h2 className="text-[18px] font-semibold tracking-tight">Integrations</h2>
-        <p className="mt-1 max-w-[620px] text-[13px] text-text-3">
+        <p className="mt-1 text-[13px] text-text-3">
           Connect the platforms your team works in to show each agent&apos;s live status on Team status.
         </p>
       </header>
@@ -185,7 +185,7 @@ function ProviderPage({ provider, row, onBack, onChanged }: { provider: Provider
   const retryAt = row?.retry_after ? new Date(row.retry_after).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : null;
 
   return (
-    <div className="grid max-w-[960px] gap-5">
+    <div className="grid gap-5">
       <button onClick={onBack} className="press -ml-1 flex w-fit items-center gap-1.5 rounded-lg px-1 py-0.5 text-[13px] text-text-2 hover:text-text">
         <ArrowLeft size={14} /> Integrations
       </button>

@@ -71,6 +71,7 @@ export function AttendanceSection() {
       </Card>
       <div><Button variant="primary" loading={saving} onClick={save}>Save attendance rules</Button></div>
       <LeftWarningCard />
+      <BreakLimitCard />
     </div>
   );
 }
@@ -123,6 +124,50 @@ function LeftWarningCard() {
           Left means checked in, not on a break, in a meeting or on a task that takes them offline. If Maqsam or Freshchat shows someone away or offline everywhere, they don&rsquo;t count either.
         </p>
         <div><Button variant="primary" loading={saving} disabled={dirty.length === 0} onClick={save}>Save warnings</Button></div>
+      </div>
+    </Card>
+  );
+}
+
+/** Per team: how many people can be on a booked break at the same time. */
+function BreakLimitCard() {
+  const { workspace } = useApp();
+  const { data } = useWorkspaceData(workspace.id);
+  const [edits, setEdits] = useState<Record<string, number>>({});
+  const [saving, setSaving] = useState(false);
+  if (!data) return null;
+  const teams = data.teams.filter((t) => !t.archived);
+  const saved = (id: string) => data.teamRules.find((r) => r.team_id === id)?.max_breaks ?? 2;
+  const value = (id: string) => edits[id] ?? saved(id);
+  const dirty = teams.filter((t) => value(t.id) !== saved(t.id));
+
+  async function save() {
+    setSaving(true);
+    // Only this column: the team's other rules stay as they are.
+    const { error } = await supabase().from("team_rules").upsert(dirty.map((t) => ({ team_id: t.id, max_breaks: value(t.id) })));
+    setSaving(false);
+    if (error) { toast.error("Couldn't save", { description: error.message }); return; }
+    invalidate(wsKey(workspace.id), { broadcast: true });
+    invalidate("breaks:", { broadcast: true });
+    toast.success("Break limits saved");
+  }
+
+  return (
+    <Card title="Booked breaks" description="People can book their 30 or 60 minute break for today or tomorrow, so the team sees when they're away. Short breaks need no booking.">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
+        {teams.map((t) => (
+          <div key={t.id} className="flex min-h-[58px] flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-line px-4 py-2 text-[13px] text-text-2">
+            <span className="flex w-32 items-center gap-2 font-medium text-text"><span className="size-2 rounded-full" style={{ background: t.color }} />{t.name}</span>
+            At most
+            <span className="w-16">
+              <Input type="number" min={1} max={50} value={value(t.id)} aria-label={`People in ${t.name} on a booked break at once`}
+                onChange={(e) => setEdits({ ...edits, [t.id]: Math.min(50, Math.max(1, Math.floor(Number(e.target.value)) || 1)) })} />
+            </span>
+            {value(t.id) === 1 ? "person" : "people"} on a booked break at once
+          </div>
+        ))}
+        <p className="text-[12px] text-text-3">After that the time shows as full. A lead can still add someone. The times each shift allows are in Settings → Shifts and categories.</p>
+        <div><Button variant="primary" loading={saving} disabled={dirty.length === 0} onClick={save}>Save limits</Button></div>
       </div>
     </Card>
   );

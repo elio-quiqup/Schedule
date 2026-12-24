@@ -1,17 +1,22 @@
 // How many people are really free each hour: on shift, minus tasks that take someone
 // off chats and calls, minus breaks. Worked out in half-hour steps; an hour shows its thinnest half.
 //
-// Nobody books breaks yet, so they go where the most people are free. That makes this the best case:
-// an hour that is thin here is thin however well breaks are planned.
+// Booked breaks count when they are. The rest go where the most people are free, inside the times the shift
+// allows. That makes this the best case: an hour that is thin here is thin however well breaks are planned.
 import type { Segment } from "./types";
 import type { TaskTemplate } from "./tasks";
 import { toMin } from "./time";
 
 const STEP = 30;
-/** No break in the first two hours of a shift or the last one. */
-const BREAK_FROM = 120, BREAK_UNTIL = 60;
+/** Unless the shift says otherwise, no break in its first or last two hours. The same rule as booking one. */
+const BREAK_FROM = 120, BREAK_UNTIL = 120;
 
-export type HourShift = { segments: Segment[]; break_minutes: number; people: number };
+export type HourShift = {
+  segments: Segment[]; break_minutes: number; people: number;
+  break_from?: string | null; break_until?: string | null;
+  /** Breaks already booked, one list per person: the minute of the day each starts, and how long it is. */
+  booked?: { start: number; minutes: number }[][];
+};
 /** `start` = the minute of the day it starts; null = any time. */
 export type HourTask = { title: string; minutes: number; start: number | null };
 export type HourCell = { hour: number; onShift: number; free: number; onBreak: number; tasks: string[] };
@@ -45,16 +50,20 @@ export function hourCoverage(shifts: HourShift[], tasks: HourTask[]): HourCell[]
   const breaks: { window: typeof slots; mine: Set<number> }[] = [];
   working.forEach((s, i) => {
     const a = Math.min(...spans[i].map((x) => x[0])), b = Math.max(...spans[i].map((x) => x[1]));
-    const window = slots.filter((x) => x.at >= a + BREAK_FROM && x.at + STEP <= b - BREAK_UNTIL
+    const clock = (t: string) => { const m = toMin(t); return m < a ? m + 1440 : m; }; // after midnight on a night shift
+    const from0 = s.break_from ? clock(s.break_from) : a + BREAK_FROM, until = s.break_until ? clock(s.break_until) : b - BREAK_UNTIL;
+    const window = slots.filter((x) => x.at >= from0 && x.at + STEP <= until
       && spans[i].some(([from, to]) => x.at >= from && x.at + STEP <= to)); // on shift, not in the gap of a split one
     for (let p = 0; p < s.people; p++) {
       const mine = new Set<number>();
-      for (let left = s.break_minutes; left > 0; left -= STEP) {
-        const x = best(window.filter((w) => !mine.has(w.at)));
+      const fixed = slots.filter((x) => s.booked?.[p]?.some((k) => x.at < k.start + k.minutes && x.at + STEP > k.start));
+      for (const x of fixed) x.breaks++; // stays where it was booked
+      for (let left = s.break_minutes - fixed.length * STEP; left > 0; left -= STEP) {
+        const x = best(window.filter((w) => !mine.has(w.at) && !fixed.includes(w)));
         if (!x) break;
         mine.add(x.at); x.breaks++;
       }
-      breaks.push({ window, mine });
+      breaks.push({ window: window.filter((w) => !fixed.includes(w)), mine });
     }
   });
 
@@ -77,11 +86,13 @@ export function hourCoverage(shifts: HourShift[], tasks: HourTask[]): HourCell[]
 }
 
 /** A team's repeating tasks that take someone off chats and calls on one weekday (0 = Sunday). */
-export function offChatTasks(templates: TaskTemplate[], team: string, weekday: number, date?: string): { timed: HourTask[]; noEstimate: string[] } {
-  const timed: HourTask[] = [], noEstimate: string[] = [];
+export function offChatTasks(templates: TaskTemplate[], team: string, weekday: number, date?: string): { timed: HourTask[]; noEstimate: string[]; wholeTeam: string[] } {
+  const timed: HourTask[] = [], noEstimate: string[] = [], wholeTeam: string[] = [];
   for (const t of templates) {
     if (t.archived || !t.offline || t.team_id !== team || !t.repeat_weekdays.includes(weekday)) continue;
     if (date && ((t.repeat_from && date < t.repeat_from) || (t.repeat_until && date > t.repeat_until))) continue;
+    // Everyone does their own part when they can, so it belongs to no hour.
+    if (t.team_wide) { wholeTeam.push(t.title); continue; }
     const from = t.start_time ? toMin(t.start_time) : null, due = t.due_time ? toMin(t.due_time) : null;
     const minutes = t.est_minutes || (from != null && due != null ? due - from : 0);
     if (!minutes) { noEstimate.push(t.title); continue; }
@@ -89,5 +100,5 @@ export function offChatTasks(templates: TaskTemplate[], team: string, weekday: n
     // Each person it repeats for gets their own copy.
     for (let i = 0; i < Math.max(1, t.repeat_person_ids.length); i++) timed.push({ title: t.title, minutes, start });
   }
-  return { timed, noEstimate };
+  return { timed, noEstimate, wholeTeam };
 }

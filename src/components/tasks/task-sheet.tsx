@@ -343,7 +343,7 @@ function PeopleSection({
 
   return (
     <Section title="People"
-      aside={canEdit && !closed && (
+      aside={canEdit && !closed && !task.team_wide && (
         <Button size="sm" variant="ghost" onClick={() => setDraft({ assignee: task.assignee_id ?? "", assistants: task.assistants })}>
           <Pencil size={13} aria-hidden /> Change
         </Button>
@@ -366,7 +366,8 @@ function PeopleSection({
           </ul>
         )}
       </div>
-      {canEdit && closed && <p className="mt-2 text-[11px] text-text-3">Reopen the task to change who is on it.</p>}
+      {task.team_wide && <p className="mt-2 text-[11px] text-text-3">Everyone on shift in the team has their own part of this task.</p>}
+      {canEdit && closed && !task.team_wide && <p className="mt-2 text-[11px] text-text-3">Reopen the task to change who is on it.</p>}
     </Section>
   );
 }

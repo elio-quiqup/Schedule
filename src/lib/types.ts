@@ -18,6 +18,8 @@ export type ShiftTemplate = {
   id: string; workspace_id: string; category_id: string | null; name: string; code: string | null;
   segments: Segment[]; break_minutes: number; color: string; requires_key: boolean; required_key_ids: string[];
   sort: number; archived: boolean;
+  /** When a long break can be booked. null = from 2 hours after the start to 2 hours before the end. */
+  break_from?: string | null; break_until?: string | null;
 };
 export type Tag = { id: string; workspace_id: string; name: string; description: string | null; color: string; sort: number; archived: boolean };
 export type OfficeKey = { id: string; workspace_id: string; name: string; description: string | null; color: string; sort: number; archived: boolean };

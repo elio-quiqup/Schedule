@@ -129,7 +129,7 @@ export function OrganizationSection({ data, reload }: P) {
     <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
       <Card title="Organization" description="The company. Workspaces, roles and leave types belong to it.">
         {org && (
-          <div className="grid max-w-lg gap-4">
+          <div className="grid gap-4 lg:grid-cols-2">
             <Field label="Name"><InlineText value={org.name} onSave={(v) => update("organizations", org.id, { name: v.trim() }, false)} /></Field>
             <Field label="Who can sign in" hint="Email domains, separated by commas. Google sign-in from any other domain is refused.">
               <InlineText value={org.allowed_email_domains.join(", ")} onSave={(v) => update("organizations", org.id, { allowed_email_domains: v.split(",").map((x) => x.trim().toLowerCase()).filter(Boolean) }, false)} />
@@ -251,7 +251,7 @@ export function ShiftsSection({ data, reload }: P) {
     setSaving(true);
     const row = {
       workspace_id: workspace.id, category_id: edit.category_id ?? null, name: edit.name.trim(), code: edit.code?.trim() || null,
-      segments: segs, break_minutes: edit.break_minutes ?? 60, color: edit.color ?? "#8a8a8a",
+      segments: segs, break_minutes: edit.break_minutes ?? 60, break_from: edit.break_from || null, break_until: edit.break_until || null, color: edit.color ?? "#8a8a8a",
       requires_key: !!edit.requires_key, required_key_ids: edit.requires_key ? edit.required_key_ids ?? [] : [],
       sort: edit.sort ?? data.templates.length, archived: !!edit.archived,
     };
@@ -381,6 +381,17 @@ export function ShiftsSection({ data, reload }: P) {
             <Field label="Break (minutes)" hint="Taken off paid hours. Split shifts ignore it: the gap is the break.">
               <Input type="number" min={0} value={edit.break_minutes ?? 60} onChange={(e) => setEdit({ ...edit, break_minutes: Number(e.target.value) })} />
             </Field>
+            <div className="grid gap-1.5">
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="Long breaks from">
+                  <TimeInput size="md" allowEmpty placeholder="2 h after the start" ariaLabel="Long breaks from" value={edit.break_from?.slice(0, 5) ?? ""} onChange={(v) => setEdit({ ...edit, break_from: v || null })} />
+                </Field>
+                <Field label="Back by">
+                  <TimeInput size="md" allowEmpty placeholder="2 h before the end" ariaLabel="Back by" value={edit.break_until?.slice(0, 5) ?? ""} onChange={(v) => setEdit({ ...edit, break_until: v || null })} />
+                </Field>
+              </div>
+              <p className="text-[11px] text-text-3">When a 30 or 60 minute break can be booked on this shift. Leave empty for 2 hours after it starts until 2 hours before it ends.</p>
+            </div>
             <div className="rounded-xl border border-line p-3">
               <div className="flex items-center justify-between">
                 <div>

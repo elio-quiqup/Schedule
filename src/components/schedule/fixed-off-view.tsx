@@ -40,7 +40,7 @@ export function FixedOffView() {
           <Button size="sm" variant="secondary" aria-label="Next month" onClick={() => setMonth(monthOf(addMonths(parseISO(month), 1)))}><ChevronRight size={15} /></Button>
         </div>
       </div>
-      <p className="mt-3 max-w-3xl text-[13px] text-text-2">
+      <p className="mt-3 text-[13px] text-text-2">
         Everyone gets {settings.days_per_month === 1 ? "one extra day" : `${settings.days_per_month} extra days`} off a month, always on a {WEEKDAY_NAMES[settings.weekday]}.
         Your regular day off is still chosen each week in Preferences.{" "}
         <WindowText state={win.state} opens={win.opens} lastDay={win.lastDay} />
@@ -116,7 +116,7 @@ function AgentView({ month }: { month: string }) {
   }
 
   return (
-    <div className="mt-5 grid max-w-3xl gap-3">
+    <div className="mt-5 grid gap-3">
       {mine.length > 0 && (
         <div className="anim-rise flex flex-wrap items-center gap-2 rounded-2xl border border-ok/30 bg-ok/10 px-4 py-3 text-[13px]">
           <CalendarCheck2 size={16} className="text-ok" />

@@ -5,22 +5,26 @@
 //   - today's activity, and "Request adjustment" to fix a time
 // Times come from the server; the shift (and onsite/remote) from the published schedule.
 import { useEffect, useState } from "react";
+import { addDays, parseISO } from "date-fns";
 import { toast } from "sonner";
 import {
   LogIn, LogOut, Coffee, Users, Square, Home as HomeIcon, Building2, AlertTriangle, CalendarX, EyeOff, Eye,
-  SlidersHorizontal, Clock3, Circle, Undo2,
+  SlidersHorizontal, Clock3, Circle, Undo2, CalendarClock,
 } from "lucide-react";
 import { useApp } from "../app-context";
 import { Button, Skeleton } from "../ui";
 import { AdjustDialog } from "./adjust-dialog";
 import { DayEditor } from "./day-editor";
+import { BreakDialog } from "./break-booking";
 import { supabase } from "@/lib/supabase/client";
 import { attendanceChanged, useAttToday } from "@/lib/attendance-data";
 import { okToGo } from "@/lib/availability";
+import { breakTimes, nextBreak, useBreakBookings } from "@/lib/breaks";
+import { iso } from "@/lib/time";
 import { cn } from "@/lib/cn";
 import { can } from "@/lib/types";
 import {
-  DEFAULT_ATT_SETTINGS, STATE_LABEL, STATE_TONE, evaluate, fmtClock, fmtMins, isMeeting, scheduledMinutes,
+  DEFAULT_ATT_SETTINGS, STATE_LABEL, STATE_TONE, evaluate, fmtClock, fmtMins, isMeeting, scheduledMinutes, todayIn,
   type AttBreak, type AttToday,
 } from "@/lib/attendance";
 
@@ -253,6 +257,7 @@ export function ClockCard({ home = false }: { home?: boolean }) {
               ? <Button variant="primary" loading={busy === "break_end"} onClick={() => act("break_end")}><Square size={12} /> End break</Button>
               : <Button loading={busy === "break_start"} disabled={inMeeting} title={inMeeting ? "End the meeting first" : undefined} onClick={() => act("break_start")}><Coffee size={14} /> Start break</Button>)}
           />
+          {(!exempt || !!shift) && <LongBreakRow date={st.date} over={!shift || !!st.day?.clock_out || nowMs > Date.parse(shift.end)} tz={tz} now={nowMs} />}
           <ActionRow
             icon={<Users size={15} />} label="Meeting" tone="sky"
             times={[segTimes(meets, tz), clockedIn && onBreak && "End the break first to start a meeting"].filter(Boolean).join(" · ") || null}
@@ -292,6 +297,22 @@ export function ClockCard({ home = false }: { home?: boolean }) {
       )}
     </section>
   );
+}
+
+/** The booked long break: today's, else tomorrow's. Optional, so it never asks for one. */
+function LongBreakRow({ date, over, tz, now }: { date: string; over: boolean; tz: string; now: number }) {
+  const { me, workspace } = useApp();
+  const [open, setOpen] = useState(false);
+  const today = todayIn(tz), tomorrow = iso(addDays(parseISO(today), 1));
+  const { data } = useBreakBookings(me.workspace_id ?? workspace.id, date < today ? date : today, tomorrow);
+  const next = nextBreak(data ?? [], me.id, now);
+  const rest = (data ?? []).filter((b) => b.person_id === me.id && b.date === next?.date && Date.parse(b.starts_at) >= Date.parse(next.starts_at));
+  return <>
+    <ActionRow icon={<CalendarClock size={15} />} label="Long break" tone="accent"
+      times={next ? `${next.date === tomorrow ? "Tomorrow" : "Booked"} ${rest.map((b) => breakTimes(b, tz)).join(" · ")}` : "Not booked"}
+      button={<Button onClick={() => setOpen(true)}>{next ? "Change" : "Book"}</Button>} />
+    {open && <BreakDialog person={me} date={next?.date ?? (over ? tomorrow : date)} first={date < today ? date : undefined} now={now} onClose={() => setOpen(false)} />}
+  </>;
 }
 
 function hms(ms: number) {
