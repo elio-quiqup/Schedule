@@ -10,12 +10,14 @@ import { alpha, blankAssignment, halfDayText, heldBy, withoutHalfDay } from "./l
 import { fmtSeg, hours, segMinutes } from "@/lib/time";
 import { cn } from "@/lib/cn";
 import { TimeInput } from "@/components/pickers";
+import { stillHolds, type SavedWhy } from "@/lib/smart-reasons";
+import { WhyLines } from "./why";
 
 type Draft = Assignment;
 export type EditorSave = { assignment: Assignment | null; privateNote: string; publicNote: string };
 
 export function CellEditor({
-  open, onOpenChange, person, date, current, notes, data, canPrivate, onSave, workspaceId, count,
+  open, onOpenChange, person, date, current, notes, data, canPrivate, onSave, workspaceId, count, why,
 }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
@@ -28,6 +30,7 @@ export function CellEditor({
   onSave: (s: EditorSave) => Promise<boolean>;
   workspaceId: string;
   count: number; // number of selected cells this applies to
+  why?: SavedWhy; // Smart assign's reason, if it filled this day
 }) {
   const [d, setD] = useState<Draft | null>(null);
   const [mode, setMode] = useState<"template" | "custom">("template");
@@ -99,6 +102,12 @@ export function CellEditor({
           if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); save(); }
         }}
       >
+        {why && current && count === 1 && (
+          <section className="rounded-xl bg-surface-2 px-3 py-2.5">
+            <h3 className="mb-1.5 text-[12px] font-medium">Why Smart assign chose this</h3>
+            {stillHolds(why, current) ? <WhyLines why={why} /> : <p className="text-[12px] text-text-3">This day has changed since Smart assign filled it, so its reason no longer applies.</p>}
+          </section>
+        )}
         <div className="flex flex-wrap gap-1.5">
           {statuses.map((s) => (
             <button

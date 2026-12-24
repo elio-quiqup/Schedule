@@ -6,7 +6,7 @@ import { supabase } from "@/lib/supabase/client";
 import { can } from "@/lib/types";
 import { cn } from "@/lib/cn";
 
-export type ScheduleTab = "week" | "fixed" | "swaps";
+export type ScheduleTab = "week" | "fixed" | "swaps" | "smart";
 
 /** The tab strip, shown next to the page title on each tab. */
 export function ScheduleTabs({ current }: { current: ScheduleTab }) {
@@ -16,16 +16,18 @@ export function ScheduleTabs({ current }: { current: ScheduleTab }) {
     { id: "week", label: "Week" },
     { id: "fixed", label: "Fixed day off" },
     { id: "swaps", label: "Swaps", badge: waiting },
+    // How Smart assign decides: for the people who run it.
+    ...(can(me, "schedule.edit") ? [{ id: "smart" as const, label: "Smart assign" }] : []),
   ];
   return (
-    <nav aria-label="Schedule views" className="inline-flex rounded-xl bg-surface-2 p-1">
+    <nav aria-label="Schedule views" className="inline-flex max-w-full overflow-x-auto rounded-xl bg-surface-2 p-1">
       {tabs.map((t) => (
         <Link
           key={t.id}
           href={t.id === "week" ? "/schedule" : `/schedule?tab=${t.id}`}
           aria-current={current === t.id ? "page" : undefined}
           className={cn(
-            "press flex h-7 items-center gap-1.5 rounded-lg px-3 text-[13px] font-medium",
+            "press flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-[13px] font-medium",
             current === t.id ? "bg-surface text-text shadow-sm" : "text-text-2 hover:text-text",
           )}
         >

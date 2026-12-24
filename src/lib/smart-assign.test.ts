@@ -225,3 +225,44 @@ describe("smart assign for a team that keeps people free every hour", () => {
     expect(on(r, days[0]).filter((s) => s === "10").length).toBeLessThan(2);
   });
 });
+
+describe("smart assign says why", () => {
+  const tpls = ["early", "late"].map((id, i) => ({ ...data.templates[0], id, name: id, segments: [{ start: i ? "10:00" : "07:00", end: i ? "19:00" : "16:00" }] }));
+  const go = (patch: Partial<WorkspaceData>, prefs: Preference[] = [], extra: Partial<Parameters<typeof smartAssign>[0]> = {}) => smartAssign({
+    workspaceId: WS, days, people, cells: new Map(), prefs: new Map(prefs.map((p) => [p.person_id, p])), scores: new Map([["a", 5]]), settings: DEFAULT_SETTINGS(WS),
+    data: { ...data, templates: tpls, coverage: [], ...patch }, ...extra,
+  });
+  const why = (r: ReturnType<typeof go>, id: string, date: string) => r.changes.find((c) => c.key === cellKey(id, date))!.why;
+  const max = (n: number) => tpls.map((t) => ({ id: t.id, team_id: T, shift_template_id: t.id, weekday: null, min_people: null, max_people: n }));
+
+  it("gives every filled cell a reason, ending with the person's turn", () => {
+    const r = go({}, [pref("a", 0)]);
+    expect(r.changes).toHaveLength(28);
+    for (const c of r.changes) expect(c.why.lines.at(-1)).toMatch(/^Went \d of 4 in the team/);
+    expect(why(r, "a", days[6])).toMatchObject({ rule: "off-first", over: false });
+    expect(why(r, "a", days[0]).rule).toBe("shift-first");
+  });
+
+  it("says why a wanted day off wasn't given, on that day and on the day given instead", () => {
+    const r = go({ coverage: [{ team_id: T, weekday: 0, max_off: 1 }] }, [pref("a", 0), { ...pref("b", 0), dayoff_p2: 3 }]);
+    const missed = "Wanted Sunday off (1st choice), but the limit of 1 off that day was already reached.";
+    expect(why(r, "b", days[2])).toMatchObject({ rule: "off-second" });
+    expect(why(r, "b", days[2]).lines[0]).toBe(missed);
+    expect(why(r, "b", days[6]).lines[0]).toBe(missed); // they work that Sunday
+  });
+
+  it("says why a wanted shift wasn't given", () => {
+    const r = go({ staffing: max(2) }, ["a", "b", "c"].map((id) => ({ ...pref(id, 0), dayoff_p1: null })));
+    const late = r.changes.find((c) => c.after.person_id === "c" && c.after.shift_template_id === "late")!;
+    expect(late.why.lines).toContain("Wanted early (1st choice), but it was already at its maximum of 2.");
+  });
+
+  it("marks the cells where a limit was passed", () => {
+    const full = go({ staffing: max(1) }).changes.filter((c) => c.why.rule === "shift-full");
+    expect(full.length).toBeGreaterThan(0);
+    expect(full.every((c) => c.why.over)).toBe(true);
+    const off = go({ coverage: [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ team_id: T, weekday, max_off: 0 })) }).changes.filter((c) => c.after.kind === "off");
+    expect(off).toHaveLength(4);
+    expect(off.every((c) => c.why.over && c.why.rule === "off-best")).toBe(true);
+  });
+});

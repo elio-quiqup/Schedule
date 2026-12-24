@@ -188,15 +188,15 @@ export function Sheet({
 }
 
 export function Modal({
-  open, onOpenChange, title, description, children, footer,
+  open, onOpenChange, title, description, children, footer, width = 440,
 }: {
-  open: boolean; onOpenChange: (v: boolean) => void; title: string; description?: string; children?: React.ReactNode; footer?: React.ReactNode;
+  open: boolean; onOpenChange: (v: boolean) => void; title: string; description?: string; children?: React.ReactNode; footer?: React.ReactNode; width?: number;
 }) {
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className="anim-overlay fixed inset-0 z-40 bg-black/50" />
-        <Dialog.Content className="anim-pop fixed left-1/2 top-1/2 z-50 w-[440px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-line bg-surface p-5 shadow-2xl outline-none [transform-origin:center]">
+        <Dialog.Content style={{ width }} className="anim-pop fixed left-1/2 top-1/2 z-50 max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-line bg-surface p-5 shadow-2xl outline-none [transform-origin:center]">
           <Dialog.Title className="text-[15px] font-semibold">{title}</Dialog.Title>
           {description && <Dialog.Description className="mt-1 text-[13px] text-text-2">{description}</Dialog.Description>}
           {children && <div className="mt-4">{children}</div>}

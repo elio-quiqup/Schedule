@@ -10,7 +10,7 @@ import {
   ChevronLeft, ChevronRight, Copy, Redo2, Undo2, Search, KeyRound, Home, Building2, Tag as TagIcon, CalendarOff,
   Plane, Thermometer, Hourglass, Eraser, ClipboardPaste, Pencil, StickyNote, AlertTriangle, Check, Clock3, MousePointer2,
   ChevronDown, Send, Users, CalendarDays, LayoutList, Grid2x2Plus, SlidersHorizontal, CalendarCheck2,
-  MoreHorizontal, Eye, EyeOff, ArrowLeftRight, X, Repeat, ListOrdered, User, History, UserCheck,
+  MoreHorizontal, Eye, EyeOff, ArrowLeftRight, X, Repeat, ListOrdered, User, History, UserCheck, CircleHelp,
 } from "lucide-react";
 import { KeyIcon } from "../key-icon";
 import { useApp } from "@/components/app-context";
@@ -18,7 +18,7 @@ import { Button, Modal, Skeleton } from "@/components/ui";
 import { supabase } from "@/lib/supabase/client";
 import { useWorkspaceData } from "@/lib/use-workspace-data";
 import { can, type Assignment, type Kind, type Person, type ShiftTemplate, type Week } from "@/lib/types";
-import { iso, weekDays, weekStartOf, weekdayIndex, hours } from "@/lib/time";
+import { iso, weekDays, weekStartOf, weekdayIndex, hours, fmtTime } from "@/lib/time";
 import { offChatTasks } from "@/lib/hour-coverage";
 import { cellShift, minFreeOn, teamHours, thinHours, thinText, type ThinHour } from "@/lib/cover-hours";
 import { useTaskTemplates } from "@/lib/tasks-data";
@@ -37,6 +37,8 @@ import { PreferencesPanel } from "@/components/preferences-page";
 import { RecurringDialog } from "./recurring-dialog";
 import { PublishDialog, SeenDialog, useWeekChanges } from "./changes";
 import { wasText } from "@/lib/schedule-changes";
+import { loadReasons, saveReasons, stillHolds, type SavedWhy } from "@/lib/smart-reasons";
+import { WhyLines } from "./why";
 import {
   blankAssignment, cellKey, heldBy, keyFlags, overtimeMinutes, splitKey, staffingFor, toRow, withoutHalfDay, workedMinutes,
 } from "./logic";
@@ -51,6 +53,7 @@ type NoteMap = Map<string, { private?: string; public?: string }>;
 type WeekSnap = {
   week: Week | null; fixedOff: Set<string>; prefSettings: PrefSettings | null; overrides: WeekOverrides;
   cells: Map<string, Assignment>; notes: NoteMap; points: Map<string, { now: number; after: number | null }>;
+  reasons: Map<string, SavedWhy>;
 };
 const weekSnaps = new Map<string, WeekSnap>();
 const lastView: { weekStart?: string; team?: string; mine?: boolean } = {};
@@ -121,6 +124,8 @@ export function ScheduleBoard() {
   const [publishing, setPublishing] = useState(false);
   const [showCounts, setShowCounts] = useState(false);
   const [smart, setSmart] = useState<{ plan: SmartResult | null; loading: boolean; prefs: number } | null>(null);
+  // Why Smart assign filled each cell of this week. Planners only.
+  const [reasons, setReasons] = useState<Map<string, SavedWhy>>(new Map());
   // This week's staffing/coverage overrides (team defaults apply where there are none).
   const [overrides, setOverrides] = useState<WeekOverrides>(NO_OVERRIDES);
   const [staffingOpen, setStaffingOpen] = useState(false);
@@ -221,10 +226,12 @@ export function ScheduleBoard() {
       // Recurring shifts fill empty cells the first time a week is opened (current week on).
       const { data: placed } = await sb.rpc("recurring_apply", { p_ws: workspace.id, p_week: from });
       if (placed && wantKey.current === key) toast(`Placed ${placed} recurring shift${placed === 1 ? "" : "s"} in this week`, { description: "From your recurring shifts. They're in the draft until you publish." });
-      const [{ data: rowsA, error }, { data: rowsN }] = await Promise.all([
+      const [{ data: rowsA, error }, { data: rowsN }, why] = await Promise.all([
         sb.from("assignments").select("*").eq("workspace_id", workspace.id).gte("date", from).lte("date", to),
         sb.from("cell_notes").select("*").eq("workspace_id", workspace.id).gte("date", from).lte("date", to),
+        loadReasons(workspace.id, from, to),
       ]);
+      if (wantKey.current === key) setReasons(why);
       if (error) toast.error("Couldn't load the schedule", { description: error.message });
       for (const a of rowsA ?? []) next.set(cellKey(a.person_id, a.date), a as Assignment);
       for (const n of rowsN ?? []) {
@@ -256,15 +263,15 @@ export function ScheduleBoard() {
     const snap = weekSnaps.get(snapKey);
     if (snap) {
       setWeek(snap.week); setFixedOff(snap.fixedOff); setPrefSettings(snap.prefSettings); setOverrides(snap.overrides);
-      setCells(snap.cells); setNotes(snap.notes); setPoints(snap.points); setLoading(false);
+      setCells(snap.cells); setNotes(snap.notes); setPoints(snap.points); setReasons(snap.reasons); setLoading(false);
       setShownKey(snapKey);
-    } else setLoading(true);
+    } else { setLoading(true); setReasons(new Map()); }
     setSel(new Set()); setActive(null); loadWeek();
   }, [loadWeek]); // eslint-disable-line react-hooks/exhaustive-deps
   // Keep the snapshot current with every change (including edits made here).
   useEffect(() => {
-    if (!loading && shownKey === snapKey) weekSnaps.set(snapKey, { week, fixedOff, prefSettings, overrides, cells, notes, points });
-  }, [snapKey, shownKey, loading, week, fixedOff, prefSettings, overrides, cells, notes, points]);
+    if (!loading && shownKey === snapKey) weekSnaps.set(snapKey, { week, fixedOff, prefSettings, overrides, cells, notes, points, reasons });
+  }, [snapKey, shownKey, loading, week, fixedOff, prefSettings, overrides, cells, notes, points, reasons]);
 
   // Live updates from other planners
   useEffect(() => {
@@ -662,7 +669,13 @@ export function ScheduleBoard() {
     if (!plan) return;
     setSmart(null);
     if (!plan.changes.length) { toast("Nothing to fill", { description: "Every cell for the people in view already has something in it." }); return; }
+    // Held until the reasons are in too, so a live refresh doesn't come in between.
+    pendingWrites.current++;
     const ok = await apply(plan.changes, { quiet: true });
+    const lost = ok ? await saveReasons(workspace.id, plan.changes) : null;
+    pendingWrites.current--;
+    if (ok && !lost) setReasons((m) => new Map([...m, ...plan.changes.map(({ key, after, why }) => [key, { ...why, kind: after.kind, shift_template_id: after.shift_template_id ?? null }] as const)]));
+    if (lost) toast.error("The cells are filled, but the reasons couldn't be saved", { description: lost });
     if (ok) toast.success(`Smart assign filled ${plan.changes.length} cells`, {
       description: `${plan.stats.offFixed ? `${plan.stats.offFixed} fixed days off placed. ` : ""}${plan.stats.shiftP1} got their 1st-choice shift, ${plan.stats.shiftP2} their 2nd. ${plan.stats.offP1} got their 1st-choice day off, ${plan.stats.offP2} their 2nd.`,
       action: { label: "Undo", onClick: () => undo() },
@@ -1146,6 +1159,7 @@ export function ScheduleBoard() {
                   canPaste={!!clipboard.current}
                   onClear={clearSel}
                   onNote={() => openEditorFor(active)}
+                  why={selCount === 1 && active && (() => { const k = keyAt(active), w = k ? reasons.get(k) : null; return !!w && stillHolds(w, cells.get(k!)); })() ? () => openEditorFor(active) : undefined}
                 />
               )}
               {menu?.type === "cell" && selCount === 1 && active && rows[active.r] && days[active.c] && (() => {
@@ -1285,6 +1299,7 @@ export function ScheduleBoard() {
           onSave={saveEditor}
           workspaceId={workspace.id}
           count={editor && sel.has(cellKey(editor.personId, editor.date)) ? sel.size : 1}
+          why={editor ? reasons.get(cellKey(editor.personId, editor.date)) : undefined}
         />
 
         {publishOpen && (
@@ -1298,10 +1313,12 @@ export function ScheduleBoard() {
         <Modal
           open={!!smart}
           onOpenChange={(o) => !o && setSmart(null)}
+          width={640}
           title="Smart assign"
           description={`Fills the empty cells for the ${rows.length} people in view, giving everyone a day off, covering the staffing minimums ${rows.some((p) => p.team_id && coversHours.has(p.team_id)) ? "and then every hour " : ""}first, then following their preferences. Fixed days off go in first, then the highest owed points go first. Cells that already have something stay as they are, and you can undo it.`}
           footer={
             <>
+              <a href="/schedule?tab=smart" target="_blank" rel="noreferrer" className="mr-auto self-center text-[12px] font-medium text-text-2 underline-offset-2 hover:text-text hover:underline">How it decides</a>
               <Button variant="ghost" onClick={() => setSmart(null)}>Cancel</Button>
               <Button variant="primary" loading={smart?.loading} disabled={!smart?.plan?.changes.length} onClick={runSmartAssign}>
                 <Grid2x2Plus size={14} /> {!smart?.plan ? "Fill cells" : smart.plan.changes.length ? `Fill ${smart.plan.changes.length} cell${smart.plan.changes.length === 1 ? "" : "s"}` : "No empty cells"}
@@ -1310,7 +1327,7 @@ export function ScheduleBoard() {
           }
         >
           {smart?.plan && (
-            <div className="grid gap-3 text-[13px]">
+            <div className="grid max-h-[58vh] grid-cols-[minmax(0,1fr)] gap-3 overflow-y-auto text-[13px]">
               <div className="grid grid-cols-3 gap-2">
                 {[
                   { k: "Submitted", v: `${smart.prefs} / ${rows.length}` },
@@ -1323,19 +1340,19 @@ export function ScheduleBoard() {
                   </div>
                 ))}
               </div>
-              <div>
-                <div className="mb-1 text-[11px] font-medium text-text-3">Served first · owed points</div>
-                <div className="max-h-40 overflow-y-auto rounded-xl border border-line">
-                  {smart.plan.order.slice(0, 20).map(({ person, score }, i) => (
-                    <div key={person.id} className="flex items-center gap-2 border-b border-line px-3 py-1.5 last:border-b-0">
-                      <span className="w-5 text-[11px] tabular-nums text-text-3">{i + 1}</span>
-                      <span className="size-2 rounded-full" style={{ background: person.color }} />
-                      <span className="truncate">{person.display_name}</span>
-                      <span className="ml-auto text-[12px] tabular-nums text-text-2">{score > 0 ? "+" : ""}{+score.toFixed(2)}</span>
-                    </div>
-                  ))}
+              {smart.plan.changes.some((c) => c.why.over) && (
+                <div className="rounded-xl bg-warn/10 px-3 py-2 text-[12px] text-warn">
+                  <p className="flex items-center gap-1.5 font-medium"><AlertTriangle size={12} /> Limits passed so no one is left out</p>
+                  <ul className="mt-1 grid max-h-32 gap-0.5 overflow-y-auto">
+                    {smart.plan.changes.filter((c) => c.why.over).map(({ key, after }) => (
+                      <li key={key}>
+                        {format(parseISO(after.date), "EEE d MMM")} · {data.people.find((p) => p.id === after.person_id)?.display_name}: {after.kind === "off" ? "off, over the day's limit of people off" : `${maps.templates.get(after.shift_template_id ?? "")?.name ?? "shift"}, with every shift at its maximum`}
+                      </li>
+                    ))}
+                  </ul>
                 </div>
-              </div>
+              )}
+              <SmartPreview key={smart.plan.changes.length} plan={smart.plan} days={days} cells={cells} templates={maps.templates} />
               {smart.plan.thin.length > 0 && (
                 <div className="rounded-xl bg-warn/10 px-3 py-2 text-[12px] text-warn">
                   <p className="flex items-center gap-1.5 font-medium"><AlertTriangle size={12} /> {smart.plan.thin.reduce((n, x) => n + x.hours.length, 0)} hour{smart.plan.thin.reduce((n, x) => n + x.hours.length, 0) === 1 ? "" : "s"} still short of people free</p>
@@ -1536,14 +1553,14 @@ function SelectionDock({ count, templates, data, canPaste, onTemplate, onKind, o
 }
 
 function CellMenu({
-  count, data, templates, onEdit, onTemplate, onKind, onKey, onTag, onLocation, onCopy, onPaste, canPaste, onClear, onNote,
+  count, data, templates, onEdit, onTemplate, onKind, onKey, onTag, onLocation, onCopy, onPaste, canPaste, onClear, onNote, why,
 }: {
   count: number;
   data: NonNullable<ReturnType<typeof useWorkspaceData>["data"]>;
   templates: NonNullable<ReturnType<typeof useWorkspaceData>["data"]>["templates"];
   onEdit: () => void; onTemplate: (id: string) => void; onKind: (k: Kind, lt?: string) => void; onKey: (id: string | null) => void;
   onTag: (id: string) => void; onLocation: (l: "onsite" | "remote") => void; onCopy: () => void; onPaste: () => void;
-  canPaste: boolean; onClear: () => void; onNote: () => void;
+  canPaste: boolean; onClear: () => void; onNote: () => void; why?: () => void;
 }) {
   const cats = data.categories.filter((c) => !c.archived);
   const sub = (label: React.ReactNode, icon: React.ReactNode, children: React.ReactNode) => (
@@ -1558,6 +1575,7 @@ function CellMenu({
     <>
       <div className="menu-label">{count > 1 ? `${count} cells` : "Cell"}</div>
       <CM.Item className="menu-item" onSelect={onEdit}><Pencil size={14} /> {count > 1 ? "Edit selected…" : "Edit…"}<span className="kbd">Enter</span></CM.Item>
+      {why && <CM.Item className="menu-item" onSelect={why}><CircleHelp size={14} /> Why this?</CM.Item>}
       <div className="menu-sep" />
       {cats.map((c) => {
         const items = templates.filter((t) => t.category_id === c.id);
@@ -1616,6 +1634,55 @@ function CellMenu({
       <CM.Item className="menu-item" disabled={!canPaste} onSelect={onPaste}><ClipboardPaste size={14} /> Paste<span className="kbd">Ctrl V</span></CM.Item>
       <CM.Item className="menu-item text-bad" onSelect={onClear}><Eraser size={14} /> Clear<span className="kbd">Del</span></CM.Item>
     </>
+  );
+}
+
+/** Everyone's week as planned, in the order they were served. Pick a day to see why it was filled that way. */
+function SmartPreview({ plan, days, cells, templates }: { plan: SmartResult; days: string[]; cells: Map<string, Assignment>; templates: Map<string, ShiftTemplate> }) {
+  const [picked, setPicked] = useState<string | null>(null);
+  const planned = new Map(plan.changes.map((c) => [c.key, c]));
+  const chosen = picked ? planned.get(picked) : undefined;
+  const label = (a: Assignment | undefined) => {
+    const start = a?.kind === "shift" ? (a.segments ?? templates.get(a.shift_template_id ?? "")?.segments)?.[0]?.start : null;
+    return !a ? "" : start ? fmtTime(start) : a.kind === "shift" ? "Shift" : a.kind === "off" ? "Off" : a.kind === "sick" ? "Sick" : "Leave";
+  };
+  const cols = "grid min-w-[540px] grid-cols-[minmax(130px,1fr)_repeat(7,54px)] items-center gap-1 pr-3";
+  return (
+    <div>
+      <div className="mb-1 text-[11px] font-medium text-text-3">In the order they&apos;re served, with owed points. Pick a day to see why.</div>
+      <div className="max-h-64 overflow-auto rounded-xl border border-line">
+        <div className={cn(cols, "sticky top-0 z-[2] border-b border-line bg-surface py-1.5 text-center text-[11px] text-text-3")}>
+          <span className="sticky left-0 h-full bg-surface" />{days.map((d) => <span key={d}>{format(parseISO(d), "EEE d")}</span>)}
+        </div>
+        {plan.order.map(({ person, score }, i) => (
+          <div key={person.id} className={cn(cols, "border-b border-line py-1 last:border-b-0")}>
+            <span className="sticky left-0 z-[1] flex h-full min-w-0 items-center gap-2 bg-surface pl-3">
+              <span className="w-4 text-[11px] tabular-nums text-text-3">{i + 1}</span>
+              <span className="truncate">{person.display_name}</span>
+              <span className="ml-auto pr-1 text-[11px] tabular-nums text-text-3">{score > 0 ? "+" : ""}{+score.toFixed(1)}</span>
+            </span>
+            {days.map((d) => {
+              const k = cellKey(person.id, d), c = planned.get(k);
+              if (!c) return <span key={d} title="Already filled, so it stays as it is" className="text-center text-[11px] text-text-3 opacity-60">{label(cells.get(k))}</span>;
+              return (
+                <button key={d} onClick={() => setPicked(k)} aria-pressed={picked === k} aria-label={`Why ${label(c.after)} for ${person.display_name} on ${format(parseISO(d), "EEEE")}`}
+                  className={cn("press h-6 rounded-md text-[11px] font-medium tabular-nums", picked === k ? "bg-text text-bg" : c.why.over ? "bg-warn/15 text-warn hover:bg-warn/25" : c.after.kind === "off" ? "bg-surface-2 text-text-3 hover:bg-surface-3" : "bg-surface-3 hover:bg-surface-2")}>
+                  {label(c.after)}
+                </button>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+      {chosen && (
+        <div aria-live="polite" className="mt-2 rounded-xl bg-surface-2 px-3 py-2.5">
+          <p className="mb-1.5 text-[12px] font-medium">
+            {plan.order.find((o) => o.person.id === chosen.after.person_id)?.person.display_name} · {format(parseISO(chosen.after.date), "EEE d MMM")} · {chosen.after.kind === "off" ? "Day off" : templates.get(chosen.after.shift_template_id ?? "")?.name}
+          </p>
+          <WhyLines why={chosen.why} />
+        </div>
+      )}
+    </div>
   );
 }
 

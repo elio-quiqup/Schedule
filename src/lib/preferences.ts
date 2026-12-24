@@ -73,8 +73,13 @@ export function validatePref(p: Preference, s: PrefSettings): string | null {
 }
 
 // ───────────── Smart assign ─────────────
+/** The rule that filled a cell. Each one is a box on the Smart assign map (smart-map.ts), checked by the compiler. */
+export type SmartRule = "off-fixed" | "off-first" | "off-second" | "off-best"
+  | "shift-first" | "shift-second" | "shift-steady" | "shift-closest" | "shift-full";
+/** Why a cell was filled the way it was, in sentences. `over` = a limit was passed to fill it. */
+export type Why = { rule: SmartRule; lines: string[]; over: boolean };
 export type SmartResult = {
-  changes: { key: string; after: Assignment }[];
+  changes: { key: string; after: Assignment; why: Why }[];
   order: { person: Person; score: number }[];
   stats: { shiftP1: number; shiftP2: number; shiftOther: number; offP1: number; offP2: number; offOther: number; offFixed: number; noPref: number };
   /** Shifts still under their minimum once the plan is in. `available`/`needed` are for the whole team that day. */
@@ -107,6 +112,7 @@ export function smartAssign(args: {
   const { workspaceId, days, people, cells, prefs, scores, settings, data } = args;
   const fixedOff = args.fixedOff ?? new Set<string>();
   const out = new Map<string, Assignment>();
+  const whys = new Map<string, Why>(); // the reasons: written next to each decision, never read by one
   const get = (pid: string, i: number) => out.get(cellKey(pid, days[i])) ?? cells.get(cellKey(pid, days[i]));
   const stats = { shiftP1: 0, shiftP2: 0, shiftOther: 0, offP1: 0, offP2: 0, offOther: 0, offFixed: 0, noPref: 0 };
 
@@ -161,6 +167,18 @@ export function smartAssign(args: {
       (a.pref?.submitted_at ?? "").localeCompare(b.pref?.submitted_at ?? "") ||
       a.person.display_name.localeCompare(b.person.display_name));
 
+  const dayName = (i: number) => WEEKDAY_NAMES[weekdayOfIndex(i)];
+  const shiftName = (id: string) => data.templates.find((t) => t.id === id)?.name ?? "That shift";
+  const turns = new Map<string, number>();
+  /** "Went 3rd of 8 in the team, with 5.6 owed points." */
+  const turn = new Map(order.map(({ person: p, score, pref }) => {
+    const team = teamOf.get(p.id) ?? "none", n = (turns.get(team) ?? 0) + 1;
+    turns.set(team, n);
+    const of = order.filter((o) => (teamOf.get(o.person.id) ?? "none") === team).length;
+    return [p.id, `Went ${n} of ${of} in the team, with ${+score.toFixed(1)} owed points.${pref ? "" : " People who sent preferences go first."}`];
+  }));
+  const missedOff = new Map<string, string>(); // cellKey → why they work on a day they asked to have off
+
   const offsWanted = Math.max(0, 7 - settings.working_days_per_week);
   const hasFixed = (pid: string) => days.some((d) => fixedOff.has(cellKey(pid, d)));
 
@@ -169,6 +187,8 @@ export function smartAssign(args: {
     const team = teamOf.get(p.id) ?? "none";
     days.forEach((d, i) => {
       if (!fixedOff.has(cellKey(p.id, d)) || get(p.id, i)) return;
+      const most = maxOff(team, i), over = most != null && (offCount.get(`${team}|${i}`) ?? 0) >= most;
+      whys.set(cellKey(p.id, d), { rule: "off-fixed", over, lines: ["Their fixed day off. These go in before anyone's choices.", ...(over ? [`This passes the limit of ${most} off that day.`] : [])] });
       out.set(cellKey(p.id, d), blankAssignment(workspaceId, p.id, d));
       bump(offCount, `${team}|${i}`);
       stats.offFixed++;
@@ -185,7 +205,31 @@ export function smartAssign(args: {
     // A pick is fine if the day keeps its minimums, or if no other free day would do better.
     const fits = (i: number) => underLimit(i)
       && (room(team, i) > 0 || days.every((_, j) => !empty(j) || !underLimit(j) || room(team, j) <= room(team, i)));
+    const numbers = (i: number) => `${available(team, i)} available, ${needed(team, i)} needed`;
+    const missed: string[] = [];
+    /** Notes why a pick wasn't given, for the day off they get instead and for the shift that day. */
+    const miss = (i: number, nth: string) => {
+      const why = !empty(i) ? "that day was already filled"
+        : !underLimit(i) ? `the limit of ${maxOff(team, i)} off that day was already reached`
+        : `another day could better spare someone (${numbers(i)} on ${dayName(i)})`;
+      missed.push(`Wanted ${dayName(i)} off (${nth} choice), but ${why}.`);
+      missedOff.set(cellKey(p.id, days[i]), missed[missed.length - 1]);
+    };
     const give = (i: number, kind: "p1" | "p2" | "other") => {
+      const most = maxOff(team, i), over = !underLimit(i);
+      const spare = room(team, i) > 0 ? `The day could spare someone: ${numbers(i)}.` : `The day was tight (${numbers(i)}), but no other free day was better.`;
+      whys.set(cellKey(p.id, days[i]), {
+        rule: kind === "p1" ? "off-first" : kind === "p2" ? "off-second" : "off-best", over,
+        lines: [
+          ...missed,
+          kind === "p1" ? "Their 1st choice of day off." : kind === "p2" ? "Their 2nd choice of day off."
+            : !pref ? "No preferences sent, so they got the day that could best spare someone."
+            : missed.length ? "They got the day that could best spare someone." : "No day off picked, so they got the day that could best spare someone.",
+          over ? `Every free day was already at its limit, so this passes the limit of ${most} off that day.` : spare,
+          turn.get(p.id)!,
+        ],
+      });
+      missedOff.delete(cellKey(p.id, days[i]));
       out.set(cellKey(p.id, days[i]), blankAssignment(workspaceId, p.id, days[i]));
       bump(offCount, `${team}|${i}`);
       need--;
@@ -194,7 +238,9 @@ export function smartAssign(args: {
     if (!pref) stats.noPref++;
     const picks = [pref?.dayoff_p1, pref?.dayoff_p2].map((wd) => (wd == null ? null : indexOfWeekday(wd)));
     if (need > 0 && picks[0] != null && empty(picks[0]) && fits(picks[0])) give(picks[0], "p1");
+    else if (need > 0 && picks[0] != null) miss(picks[0], "1st");
     if (need > 0 && picks[1] != null && empty(picks[1]) && fits(picks[1])) give(picks[1], "p2");
+    else if (need > 0 && picks[1] != null && picks[1] !== picks[0]) miss(picks[1], "2nd");
     while (need > 0) {
       const free = days.map((_, i) => i).filter(empty);
       if (!free.length) break;
@@ -248,11 +294,23 @@ export function smartAssign(args: {
     const underMax = (tpl: string, i: number) => { const r = rule(team, tpl, i); return r?.max_people == null || count(team, tpl, i) < r.max_people; };
     // Free to take: either the shift needs someone, or everyone else can still cover what's short.
     // In a team that covers hours: the day can still be covered as well as possible afterwards.
-    const ok = (tpl: string, i: number) => {
-      if (!underMax(tpl, i)) return false;
-      if (!hourly) return gap(team, tpl, i) > 0 || spare(team, i) > 0;
-      if (isSplit(byId.get(tpl)!) && pref?.shift_p1 !== tpl && gap(team, tpl, i) <= 0) return false;
-      return reachable(openDay(team, i), left.get(`${team}|${i}`) ?? 0, tpl).length > 0;
+    const blocked = (tpl: string, i: number): "max" | "minimums" | "split" | "hours" | null => {
+      if (!underMax(tpl, i)) return "max";
+      const short = gap(team, tpl, i) > 0;
+      if (!hourly) return short || spare(team, i) > 0 ? null : "minimums";
+      if (isSplit(byId.get(tpl)!) && pref?.shift_p1 !== tpl && !short) return "split";
+      if (reachable(openDay(team, i), left.get(`${team}|${i}`) ?? 0, tpl).length > 0) return null;
+      return !short && spare(team, i) <= 0 ? "minimums" : "hours";
+    };
+    const ok = (tpl: string, i: number) => blocked(tpl, i) === null;
+    /** Why they can't have a shift that day, to follow "but". */
+    const whyNot = (tpl: string, i: number) => {
+      if (!allowedIds.has(tpl)) return "it isn't one of the team's shifts";
+      const b = blocked(tpl, i);
+      return b === "max" ? `it was already at its maximum of ${rule(team, tpl, i)?.max_people}`
+        : b === "minimums" ? "everyone left that day was needed on shifts still under their minimum"
+        : b === "split" ? "a split shift is only given as a 1st choice, or where it has a minimum"
+        : `another shift covered the day better (at least ${minFree(team, i)} free every hour)`;
     };
     const startOf = (tpl: string) => Math.min(...byId.get(tpl)!.segments.map((s) => toMin(s.start)));
     /** Hours between a shift and the one they asked for, so a missed pick lands close to it. */
@@ -264,19 +322,39 @@ export function smartAssign(args: {
       (hourly ? total((i) => Number(ok(b.id, i))) - total((i) => Number(ok(a.id, i))) || far(a.id, pref?.shift_p1) - far(b.id, pref?.shift_p1) : 0) ||
       total((i) => (underMax(b.id, i) ? gap(team, b.id, i) : -99)) - total((i) => (underMax(a.id, i) ? gap(team, a.id, i) : -99)) ||
       total((i) => count(team, a.id, i)) - total((i) => count(team, b.id, i)))[0]?.id ?? null;
+    const explain = (tpl: string, i: number, by: SmartRule): string[] => {
+      const p1 = pref?.shift_p1, p2 = pref?.shift_p2, r = rule(team, tpl, i), near = p1 ?? fallback;
+      const wanted = [
+        ...(p1 && by !== "shift-first" ? [`Wanted ${shiftName(p1)} (1st choice), but ${whyNot(p1, i)}.`] : []),
+        ...(p2 && p2 !== p1 && by !== "shift-first" && by !== "shift-second" ? [`Wanted ${shiftName(p2)} (2nd choice), but ${whyNot(p2, i)}.`] : []),
+      ];
+      const steady = fallback && fallback !== p1 && fallback !== p2 && by === "shift-closest" ? [`Their steady shift for the week is ${shiftName(fallback)}, but ${whyNot(fallback, i)}.`] : [];
+      const chosen = by === "shift-first" ? "Their 1st choice of shift, and the day can still be covered."
+        : by === "shift-second" ? "Their 2nd choice of shift, and the day can still be covered."
+        : by === "shift-steady" ? `${wanted.length ? "They" : pref ? "No shift picked, so they" : "No preferences sent, so they"} got one steady shift for the week: ${hourly ? "the one that fits the most of their days" : "the one most short of people"}.`
+        : by === "shift-full" ? "Every shift was already at its maximum. This passes the limit so the day isn't left empty."
+        : !hourly || !near ? (gap(team, tpl, i) > 0 ? "They got the shift most short of people that day." : "They got the shift with the fewest people that day.")
+        : ok(tpl, i) ? `They got the shift closest to ${shiftName(near)} that still covers the day.`
+        : `No shift covered the day as well as possible, so they got the one closest to ${shiftName(near)}.`;
+      const limits = [r?.min_people != null && `minimum ${r.min_people}`, r?.max_people != null && `maximum ${r.max_people}`].filter(Boolean).join(", ");
+      const n = count(team, tpl, i) + 1, off = missedOff.get(cellKey(p.id, days[i]));
+      return [...(off ? [off] : []), ...wanted, ...steady, chosen, ...(limits ? [`${n === 1 ? "1 person" : `${n} people`} on this shift at that point (${limits}).`] : []), turn.get(p.id)!];
+    };
     days.forEach((d, i) => {
       if (get(p.id, i)) return;
-      let pick: string | null = null, kind: "p1" | "p2" | "other" = "other";
-      if (pref?.shift_p1 && allowedIds.has(pref.shift_p1) && ok(pref.shift_p1, i)) { pick = pref.shift_p1; kind = "p1"; }
-      else if (pref?.shift_p2 && allowedIds.has(pref.shift_p2) && ok(pref.shift_p2, i)) { pick = pref.shift_p2; kind = "p2"; }
-      else if (fallback && ok(fallback, i)) pick = fallback;
+      let pick: string | null = null, kind: "p1" | "p2" | "other" = "other", by: SmartRule = "shift-closest";
+      if (pref?.shift_p1 && allowedIds.has(pref.shift_p1) && ok(pref.shift_p1, i)) { pick = pref.shift_p1; kind = "p1"; by = "shift-first"; }
+      else if (pref?.shift_p2 && allowedIds.has(pref.shift_p2) && ok(pref.shift_p2, i)) { pick = pref.shift_p2; kind = "p2"; by = "shift-second"; }
+      else if (fallback && ok(fallback, i)) { pick = fallback; by = "shift-steady"; }
       else {
         const near = pref?.shift_p1 ?? fallback;
         const ranked = allowed.filter((t) => underMax(t.id, i)).sort((a, b) =>
           (hourly ? Number(ok(b.id, i)) - Number(ok(a.id, i)) || Number(isSplit(a)) - Number(isSplit(b)) || far(a.id, near) - far(b.id, near) : 0) || gap(team, b.id, i) - gap(team, a.id, i) || count(team, a.id, i) - count(team, b.id, i));
         pick = ranked[0]?.id ?? pref?.shift_p1 ?? fallback ?? null;
+        if (!ranked.length) by = "shift-full";
       }
       if (!pick) return;
+      whys.set(cellKey(p.id, d), { rule: by, over: by === "shift-full", lines: explain(pick, i, by) });
       out.set(cellKey(p.id, d), { ...blankAssignment(workspaceId, p.id, d), kind: "shift", shift_template_id: pick });
       bump(tplCount, `${team}|${pick}|${i}`);
       bump(left, `${team}|${i}`, -1);
@@ -313,7 +391,7 @@ export function smartAssign(args: {
 
   return {
     short, thin, noDayOff,
-    changes: [...out.entries()].map(([key, after]) => ({ key, after })),
+    changes: [...out.entries()].map(([key, after]) => ({ key, after, why: whys.get(key)! })),
     order: order.map(({ person, score }) => ({ person, score })),
     stats,
   };
