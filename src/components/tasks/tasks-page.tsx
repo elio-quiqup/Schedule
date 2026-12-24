@@ -193,7 +193,7 @@ function AllTasks({
         <Select size="sm" ariaLabel="Person" className="w-40" value={personValue} onChange={setPerson}
           options={[{ value: "all", label: "Everyone" }, { value: "open", label: "Open tasks" }, ...peopleOptions]} />
         <Select size="sm" ariaLabel="Status" className="w-36" value={status} onChange={setStatus}
-          options={[{ value: "all", label: "Any status" }, ...BOARD_STATUSES.map((s) => ({ value: s, label: STATUS_LABEL[s] }))]} />
+          options={[{ value: "all", label: "Any status" }, ...(date < today || status === "not_done" ? [...BOARD_STATUSES, "not_done" as const] : BOARD_STATUSES).map((s) => ({ value: s, label: STATUS_LABEL[s] }))]} />
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {isToday && <span className="flex items-center gap-1.5 text-[12px] text-text-2"><span className="size-1.5 animate-pulse rounded-full bg-ok" /> Live</span>}
           {dayNav}
@@ -292,7 +292,7 @@ function BacklogSheet({ onClose, tasks, error, loading, reload, people, mine, on
   return (
     <Sheet open onOpenChange={(v) => !v && onClose()} width={460}
       title={mine ? "Your unfinished tasks" : "Unfinished from earlier days"}
-      subtitle="Tasks stay on the day they were given. The last 30 days are listed here; open one to finish, reassign or remove it.">
+      subtitle="Tasks given by hand stay open until someone finishes them. Repeating ones close as Not done when their day ends. The last 30 days are listed here.">
       {error && !tasks ? (
         <div className="flex items-center justify-between gap-3 rounded-xl border border-bad/30 bg-bad/10 px-4 py-3 text-[13px]">
           <span>Couldn&apos;t load the list. {error}</span>
@@ -301,7 +301,7 @@ function BacklogSheet({ onClose, tasks, error, loading, reload, people, mine, on
       ) : !tasks ? (
         <div className="grid gap-2">{Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-12 rounded-xl" />)}</div>
       ) : days.length === 0 ? (
-        <Empty title="Nothing left over">Every task from the last 30 days is done or removed.</Empty>
+        <Empty title="Nothing left over">No open tasks from the last 30 days.</Empty>
       ) : (
         <div className="grid gap-5">
           {days.map(([d, items]) => (

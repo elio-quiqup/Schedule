@@ -144,7 +144,7 @@ export function taskTable(tasks: ReportTask[], name: (id: string) => string, tea
       k.assistant_ids.map(name).join(", "), teamName(k.team_id), k.template_id ? template(k.template_id) : "",
       k.priority[0].toUpperCase() + k.priority.slice(1), t(k.due_at), when(k.started_at), when(k.completed_at),
       mins(k.spent_sec), k.est_minutes, !isDone(k) || !k.due_at ? "" : onTime(k) ? "Yes" : "No",
-      k.status === "blocked" ? (k.blocked_reason ?? "") : "",
+      k.status === "blocked" || k.status === "not_done" ? (k.blocked_reason ?? "") : "",
     ]),
   };
 }

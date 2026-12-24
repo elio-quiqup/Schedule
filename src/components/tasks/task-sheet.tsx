@@ -105,10 +105,10 @@ function TaskBody({ detail, onClose }: { detail: TaskDetail; onClose: () => void
   const putTask = (t: Task) =>
     setCached<TaskDetail | null>(`tasks:detail:${t.id}`, (old) => (old ? { ...old, task: t } : null));
 
-  const closed = task.status === "done" || task.status === "cancelled";
+  const closed = task.status === "done" || task.status === "not_done" || task.status === "cancelled";
   const involved = task.assignee_id === me.id || task.assistants.includes(me.id);
   const canTick = !closed && (actor.manage || involved);
-  const tickWhy = task.status === "done" ? "Reopen the task to change its steps."
+  const tickWhy = task.status === "done" || task.status === "not_done" ? "Reopen the task to change its steps."
     : task.status === "cancelled" ? "This task was removed, so its steps can't change."
     : "Only the person doing the task, people assisting and managers can tick steps.";
   const team = ws?.teams.find((t) => t.id === task.team_id);
@@ -191,6 +191,10 @@ function StateLine({
         ? `Completed by ${task.completed_by === meId ? "you" : name(task.completed_by)} ${ago(task.completed_at ?? task.status_since, now)}.`
         : `Completed ${ago(task.completed_at ?? task.status_since, now)}.`;
       break;
+    case "not_done":
+      main = `Not done. ${who ? `${who} had this.` : "Nobody took it."}`;
+      note = "It closed by itself when its day ended. If it was done after all, complete it.";
+      break;
     default:
       main = `Removed ${since}.`;
   }
@@ -201,9 +205,9 @@ function StateLine({
       <div className="min-w-0 flex-1 text-[13px]">
         <p title={exactTime(task.status_since, tz)}>{main}</p>
         {note && <p className="mt-0.5 text-[12px] text-warn">{note}</p>}
-        {task.status === "blocked" && task.blocked_reason && (
+        {(task.status === "blocked" || task.status === "not_done") && task.blocked_reason && (
           <p className="mt-1.5 whitespace-pre-wrap break-words rounded-xl bg-bad/10 px-3 py-2 text-[13px] text-bad">
-            <span className="font-medium">What is blocking it:</span> {task.blocked_reason}
+            <span className="font-medium">{task.status === "blocked" ? "What is blocking it:" : "What was blocking it:"}</span> {task.blocked_reason}
           </p>
         )}
         {isOverdue(task, now) && (

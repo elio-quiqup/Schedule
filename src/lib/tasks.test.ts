@@ -23,20 +23,20 @@ const assistant: Actor = { id: "farah", manage: false, teamId: CS };
 const teammate: Actor = { id: "charbel", manage: false, teamId: CS };
 const outsider: Actor = { id: "omar", manage: false, teamId: FF };
 
-const STATUSES: TaskStatus[] = ["todo", "in_progress", "paused", "blocked", "done", "cancelled"];
+const STATUSES: TaskStatus[] = ["todo", "in_progress", "paused", "blocked", "done", "not_done", "cancelled"];
 const ACTIONS: TaskAction[] = ["claim", "start", "pause", "block", "unblock", "complete", "reopen", "cancel"];
 
 describe("nextStatus", () => {
-  // Rows: action. Columns: todo, in_progress, paused, blocked, done, cancelled. Assigned, never started.
+  // Rows: action. Columns: todo, in_progress, paused, blocked, done, not_done, cancelled. Assigned, never started.
   const table: Record<TaskAction, (TaskStatus | null)[]> = {
-    claim: [null, null, null, null, null, null],
-    start: ["in_progress", null, "in_progress", "in_progress", null, null],
-    pause: [null, "paused", null, null, null, null],
-    block: ["blocked", "blocked", "blocked", null, null, null],
-    unblock: [null, null, null, "todo", null, null],
-    complete: ["done", "done", "done", "done", null, null],
-    reopen: [null, null, null, null, "todo", "todo"],
-    cancel: ["cancelled", "cancelled", "cancelled", "cancelled", "cancelled", null],
+    claim: [null, null, null, null, null, null, null],
+    start: ["in_progress", null, "in_progress", "in_progress", null, null, null],
+    pause: [null, "paused", null, null, null, null, null],
+    block: ["blocked", "blocked", "blocked", null, null, null, null],
+    unblock: [null, null, null, "todo", null, null, null],
+    complete: ["done", "done", "done", "done", null, "done", null],
+    reopen: [null, null, null, null, "todo", "todo", "todo"],
+    cancel: ["cancelled", "cancelled", "cancelled", "cancelled", "cancelled", "cancelled", null],
   };
   it("covers every action from every status", () => {
     for (const a of ACTIONS) {
@@ -50,7 +50,7 @@ describe("nextStatus", () => {
   });
   it("claims only an open task that is to do, paused or blocked, and keeps its status", () => {
     expect(STATUSES.map((s) => nextStatus({ status: s, started_at: null, assignee_id: null }, "claim")))
-      .toEqual(["todo", null, "paused", "blocked", null, null]);
+      .toEqual(["todo", null, "paused", "blocked", null, null, null]);
   });
   it("cannot start a task nobody has", () => {
     expect(nextStatus({ status: "todo", started_at: null, assignee_id: null }, "start")).toBeNull();
@@ -65,6 +65,7 @@ describe("allowedActions", () => {
     expect(allowedActions(task({ status: "paused" }), assignee)).toEqual(["start", "block", "complete"]);
     expect(allowedActions(task({ status: "blocked" }), assignee)).toEqual(["start", "unblock", "complete"]);
     expect(allowedActions(task({ status: "done" }), assignee)).toEqual(["reopen"]);
+    expect(allowedActions(task({ status: "not_done" }), assignee)).toEqual(["complete", "reopen"]);
     expect(allowedActions(task({ status: "cancelled" }), assignee)).toEqual([]);
   });
   it("lets a manager do everything, including remove and bring back", () => {
@@ -87,6 +88,7 @@ describe("allowedActions", () => {
     expect(allowedActions(task({ assignee_id: null, team_id: null }), { id: "x", manage: false, teamId: null })).toEqual([]);
     expect(allowedActions(open, manager)).toEqual(["claim", "block", "complete", "cancel"]);
     expect(allowedActions(task({ assignee_id: null, status: "done" }), teammate)).toEqual([]);
+    expect(allowedActions(task({ assignee_id: null, status: "not_done" }), teammate)).toEqual([]);
   });
 });
 
@@ -251,6 +253,7 @@ describe("time", () => {
     expect(isOverdue(task(), now)).toBe(false);
     expect(isOverdue(task({ due_at: iso(1), status: "blocked" }), now)).toBe(true);
     expect(isOverdue(task({ due_at: iso(1), status: "done" }), now)).toBe(false);
+    expect(isOverdue(task({ due_at: iso(1), status: "not_done" }), now)).toBe(false);
     expect(isOverdue(task({ due_at: iso(1), status: "cancelled" }), now)).toBe(false);
   });
 });
@@ -334,6 +337,7 @@ describe("describeEvent", () => {
     expect(ev("checklist", { index: 2, done: true }, "farah")).toBe("Farah ticked step 3");
     expect(ev("checklist", { index: 0, done: false }, "farah")).toBe("Farah unticked step 1");
     expect(ev("comment", { body: "On it" }, "farah")).toBe("Farah: On it");
+    expect(ev("day_closed", { from: "todo" }, null)).toBe("Closed as Not done: its day ended");
     expect(ev("cancelled")).toBe("Elio removed this task");
     expect(ev("created")).toBe("Elio created this task");
     expect(ev("created", { skipped_person: "ahmad" }, null)).toBe("Created from a repeating template. Ahmad is not scheduled that day, so it was left open");

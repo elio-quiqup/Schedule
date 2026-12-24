@@ -33,7 +33,7 @@ export function useFreshTasks(tasks: Task[] | undefined): [Task[] | undefined, (
 
 const EMPTY_HINT: Record<TaskStatus, string> = {
   todo: "Nothing waiting to start", in_progress: "Nobody is working on a task", paused: "Nothing paused",
-  blocked: "Nothing blocked", done: "Nothing finished yet", cancelled: "",
+  blocked: "Nothing blocked", done: "Nothing finished yet", not_done: "", cancelled: "",
 };
 const DROP_HINT: Partial<Record<TaskAction, string>> = {
   start: "Drop here to start", pause: "Drop here to pause", block: "Drop here to mark it blocked",
@@ -51,6 +51,8 @@ export function TaskBoard({
   const peopleById = useMemo(() => new Map(people.map((p) => [p.id, p])), [people]);
   const teamsById = useMemo(() => new Map(teams.map((t) => [t.id, t])), [teams]);
   const columns = useMemo(() => groupByStatus(tasks), [tasks]);
+  // First, because it is what is left to look at on a day that has ended.
+  const shown = columns.not_done.length ? ["not_done" as const, ...BOARD_STATUSES] : BOARD_STATUSES;
   const [dragId, setDragId] = useState<string | null>(null);
   const [over, setOver] = useState<TaskStatus | null>(null);
   const [moving, setMoving] = useState<Set<string>>(() => new Set());
@@ -78,8 +80,8 @@ export function TaskBoard({
 
   return (
     <div className="mt-3 snap-x snap-mandatory overflow-x-auto scroll-px-1 pb-2 md:snap-none">
-      <div className="grid min-w-[1120px] grid-cols-5 gap-3">
-        {BOARD_STATUSES.map((status) => {
+      <div className={cn("grid gap-3", shown.length > 5 ? "min-w-[1340px] grid-cols-6" : "min-w-[1120px] grid-cols-5")}>
+        {shown.map((status) => {
           const items = sortTasks(columns[status], now);
           const action = dragged ? canDrop(dragged, status, actor) : null;
           const legal = !!action;

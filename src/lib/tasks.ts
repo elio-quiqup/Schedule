@@ -3,7 +3,7 @@
 // mirror it for button states, the board, the quick-assign preview, and for tests.
 // Times are ISO strings from the server; "now" is passed in so views can tick.
 
-export type TaskStatus = "todo" | "in_progress" | "paused" | "blocked" | "done" | "cancelled";
+export type TaskStatus = "todo" | "in_progress" | "paused" | "blocked" | "done" | "not_done" | "cancelled";
 export type TaskPriority = "low" | "normal" | "high" | "urgent";
 export type TaskAction = "claim" | "start" | "pause" | "block" | "unblock" | "complete" | "reopen" | "cancel";
 export type PauseCause = "manual" | "switched" | "break" | "meeting" | "check_out" | "reassigned";
@@ -43,10 +43,10 @@ export type TaskPresence = { date: string; rows: TaskPresenceRow[]; counts: { pe
 /** The signed-in person as the rules see them: manage = has tasks.manage. */
 export type Actor = { id: string; manage: boolean; teamId: string | null };
 
-/** The board's columns, left to right (removed tasks are not shown). */
+/** The board's columns, left to right (removed tasks are not shown). "Not done" only gets a column on a day that has some. */
 export const BOARD_STATUSES: TaskStatus[] = ["todo", "in_progress", "paused", "blocked", "done"];
 export const STATUS_LABEL: Record<TaskStatus, string> = {
-  todo: "To do", in_progress: "In progress", paused: "Paused", blocked: "Blocked", done: "Done", cancelled: "Removed",
+  todo: "To do", in_progress: "In progress", paused: "Paused", blocked: "Blocked", done: "Done", not_done: "Not done", cancelled: "Removed",
 };
 export const STATUS_TONE: Record<TaskStatus, { chip: string; dot: string }> = {
   todo: { chip: "bg-surface-3 text-text-2", dot: "bg-text-3" },
@@ -54,6 +54,7 @@ export const STATUS_TONE: Record<TaskStatus, { chip: string; dot: string }> = {
   paused: { chip: "bg-warn/15 text-warn", dot: "bg-warn" },
   blocked: { chip: "bg-bad/15 text-bad", dot: "bg-bad" },
   done: { chip: "bg-ok/15 text-ok", dot: "bg-ok" },
+  not_done: { chip: "bg-text/10 text-text", dot: "bg-text" },
   cancelled: { chip: "bg-surface-2 text-text-3", dot: "bg-surface-3" },
 };
 
@@ -86,8 +87,8 @@ export function nextStatus(task: Pick<Task, "status" | "started_at" | "assignee_
     case "pause": return s === "in_progress" ? "paused" : null;
     case "block": return s === "todo" || s === "in_progress" || s === "paused" ? "blocked" : null;
     case "unblock": return s === "blocked" ? resumed : null;
-    case "complete": return s === "todo" || s === "in_progress" || s === "paused" || s === "blocked" ? "done" : null;
-    case "reopen": return s === "done" || s === "cancelled" ? resumed : null;
+    case "complete": return s === "todo" || s === "in_progress" || s === "paused" || s === "blocked" || s === "not_done" ? "done" : null;
+    case "reopen": return s === "done" || s === "not_done" || s === "cancelled" ? resumed : null;
     case "cancel": return s !== "cancelled" ? "cancelled" : null;
     default: return null;
   }
@@ -181,9 +182,9 @@ export function filterTasks(tasks: Task[], f: TaskFilter): Task[] {
 
 const ms = (iso: string) => new Date(iso).getTime();
 
-/** Past its due time and not finished or removed. */
+/** Past its due time and still open. */
 export function isOverdue(task: Task, now: number): boolean {
-  return !!task.due_at && task.status !== "done" && task.status !== "cancelled" && now > ms(task.due_at);
+  return !!task.due_at && task.status !== "done" && task.status !== "not_done" && task.status !== "cancelled" && now > ms(task.due_at);
 }
 
 /** In progress first, then overdue, then by priority, due time (none last) and title. Returns a new array. */
@@ -199,7 +200,7 @@ export function sortTasks(tasks: Task[], now: number = Date.now()): Task[] {
 }
 
 export function groupByStatus(tasks: Task[]): Record<TaskStatus, Task[]> {
-  const out: Record<TaskStatus, Task[]> = { todo: [], in_progress: [], paused: [], blocked: [], done: [], cancelled: [] };
+  const out: Record<TaskStatus, Task[]> = { todo: [], in_progress: [], paused: [], blocked: [], done: [], not_done: [], cancelled: [] };
   for (const t of tasks) out[t.status]?.push(t);
   return out;
 }
@@ -302,6 +303,7 @@ export function describeEvent(e: TaskEvent, name: (id: string | null) => string)
     case "blocked": return str(d.reason) ? `${who} marked this blocked: ${str(d.reason)}` : `${who} marked this blocked`;
     case "unblocked": return `${who} unblocked this`;
     case "completed": return `${who} completed this`;
+    case "day_closed": return "Closed as Not done: its day ended";
     case "reopened": return `${who} reopened this`;
     case "cancelled": return `${who} removed this task`;
     case "restored": return `${who} brought this task back`;

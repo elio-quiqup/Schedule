@@ -431,7 +431,7 @@ function Editor({ d, set, teams, people, skills, onSubmit }: {
         <p className={cn("flex items-start gap-1.5 text-[13px]", repeats ? "text-text" : "text-text-3")} role="status">
           <Repeat size={13} className="mt-0.5 shrink-0 text-text-3" />
           <span>
-            {summary ? `${summary}.` : "Does not repeat. Assign it by hand from Assign tasks."}
+            {summary ? `${summary}. If nobody finishes it, it closes as Not done when the day ends.` : "Does not repeat. Assign it by hand from Assign tasks."}
             {repeats && d.who === "people" && chosen.length === 0 && " Pick people above to give it to them instead."}
           </span>
         </p>

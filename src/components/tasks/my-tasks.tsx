@@ -48,9 +48,10 @@ export function MyTasks({ date, onOpen }: { date: string; onOpen: (taskId: strin
       working: own.find((t) => t.status === "in_progress") ?? null,
       next: own.filter((t) => t.status === "todo"),
       held: own.filter((t) => t.status === "paused" || t.status === "blocked"),
-      assisting: all.filter((t) => t.assistants.includes(me.id) && t.status !== "done"),
-      open: all.filter((t) => t.assignee_id === null && t.status !== "done" && !!me.team_id && t.team_id === me.team_id),
+      assisting: all.filter((t) => t.assistants.includes(me.id) && t.status !== "done" && t.status !== "not_done"),
+      open: all.filter((t) => t.assignee_id === null && t.status !== "done" && t.status !== "not_done" && !!me.team_id && t.team_id === me.team_id),
       done: own.filter((t) => t.status === "done"),
+      notDone: own.filter((t) => t.status === "not_done"),
     };
   }, [tasks, now, me.id, me.team_id]);
 
@@ -71,7 +72,7 @@ export function MyTasks({ date, onOpen }: { date: string; onOpen: (taskId: strin
     );
   }
 
-  const mineCount = (s.working ? 1 : 0) + s.next.length + s.held.length + s.assisting.length + s.done.length;
+  const mineCount = (s.working ? 1 : 0) + s.next.length + s.held.length + s.assisting.length + s.done.length + s.notDone.length;
   const left = (s.working ? 1 : 0) + s.next.length + s.held.length;
   const day = isToday ? "today" : `on ${format(parseISO(date), "EEE d MMM")}`;
   const name = (id: string | null) => personName(ws?.people, id);
@@ -90,7 +91,11 @@ export function MyTasks({ date, onOpen }: { date: string; onOpen: (taskId: strin
         </Empty>
       ) : (
         <p className="-mb-3 text-[12px] text-text-3">
-          {left === 0 ? `All done ${day}.` : `${left} ${left === 1 ? "task" : "tasks"} left ${day}`}{s.done.length > 0 && left > 0 ? ` · ${s.done.length} done` : ""}
+          {left === 0 && !s.notDone.length ? `All done ${day}.` : [
+            left > 0 && `${left} ${left === 1 ? "task" : "tasks"} left ${day}`,
+            s.done.length > 0 && `${s.done.length} done`,
+            s.notDone.length > 0 && `${s.notDone.length} not done`,
+          ].filter(Boolean).join(" · ")}
         </p>
       )}
 
@@ -110,6 +115,11 @@ export function MyTasks({ date, onOpen }: { date: string; onOpen: (taskId: strin
           {s.held.map((t) => row(t, {
             why: t.status === "blocked" ? `Blocked: ${t.blocked_reason ?? "no reason given"}` : pausedWhy(t.pause_cause),
           }))}
+        </Section>
+      )}
+      {s.notDone.length > 0 && (
+        <Section title="Not done" count={s.notDone.length} hint="Closed when the day ended. Did one after all? Complete it.">
+          {s.notDone.map((t) => row(t, { why: t.blocked_reason ? `Was blocked: ${t.blocked_reason}` : null }))}
         </Section>
       )}
       </div>

@@ -55,6 +55,10 @@ describe("byPerson", () => {
     expect(rows.farah.assisted).toBe(1);
     expect(rows.ahmad.assisted).toBe(0);
   });
+  it("counts a repeating task that closed as Not done as unfinished, never as done", () => {
+    const [z] = byPerson({ tasks: [task({ assignee_id: "z", status: "not_done", date: "2026-12-20" })], blocks: [] }, TODAY);
+    expect(z).toMatchObject({ assigned: 1, done: 0, unfinished: 1 });
+  });
   it("leaves open tasks out of everyone's rows", () => {
     expect(Object.keys(rows).sort()).toEqual(["ahmad", "farah"]);
   });
