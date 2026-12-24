@@ -24,7 +24,7 @@ const allowed = (endpoint: string) => {
   try { const u = new URL(endpoint); return u.protocol === "https:" && !u.port && !u.username && ALLOWED.some((r) => r.test(u.hostname)); } catch { return false; }
 };
 
-type Item = { id: string; title: string; body: string | null; href: string | null; endpoint: string; p256dh: string; auth: string };
+type Item = { id: string; title: string; body: string | null; href: string | null; endpoint: string; p256dh: string; auth: string; fresh: boolean };
 type Claim = { keys: { public: string; private: string } | null; items: Item[] };
 
 Deno.serve(async (req) => {
@@ -47,7 +47,17 @@ Deno.serve(async (req) => {
   return json({ accepted: true }, 202);
 });
 
+// Google answers "gone" for the first several seconds of a new browser address, so those are tried again.
+const RETRY_AFTER = [5_000, 10_000, 15_000, 25_000];
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 async function sendAll() {
+  const retries: Promise<void>[] = [];
+  await sendRounds(retries);
+  await Promise.all(retries);
+}
+
+async function sendRounds(retries: Promise<void>[]) {
   for (let round = 0; round < 25; round++) {
     const { data, error } = await admin.rpc("push_claim");
     if (error) { console.error("push: claim failed", error.code); return; }
@@ -55,8 +65,9 @@ async function sendAll() {
     if (!keys || !items.length) return;
     const gone: string[] = [];
     let sent = 0, failed = 0;
-    const send = async (it: Item) => {
-      if (!allowed(it.endpoint)) { gone.push(it.endpoint); return; }
+    // Returns false when the address was refused as gone.
+    const send = async (it: Item): Promise<boolean> => {
+      if (!allowed(it.endpoint)) return false;
       try {
         const r = webpush.generateRequestDetails(
           { endpoint: it.endpoint, keys: { p256dh: it.p256dh, auth: it.auth } },
@@ -66,11 +77,23 @@ async function sendAll() {
         const res = await fetch(r.endpoint, { method: "POST", headers: r.headers as Record<string, string>, body: r.body as BodyInit, redirect: "error", signal: AbortSignal.timeout(10_000) });
         await res.body?.cancel();
         if (res.ok) sent++;
-        else if (res.status === 404 || res.status === 410) gone.push(it.endpoint); // the browser turned alerts off
+        else if (res.status === 404 || res.status === 410) return false; // alerts turned off there, or a brand-new address
         else { failed++; console.error("push: service answered", res.status); }
       } catch (e) { failed++; console.error("push: send failed", e instanceof Error ? e.name : "error"); }
+      return true;
     };
-    for (let i = 0; i < items.length; i += 20) await Promise.all(items.slice(i, i + 20).map(send));
+    const again = async (it: Item) => {
+      for (const [i, ms] of RETRY_AFTER.entries()) {
+        await sleep(ms);
+        if (await send(it)) { console.log(`push: new browser answered on retry ${i + 1}`); return; }
+      }
+      console.log("push: new browser never answered");
+    };
+    const first = async (it: Item) => {
+      if (await send(it)) return;
+      if (it.fresh) retries.push(again(it)); else gone.push(it.endpoint);
+    };
+    for (let i = 0; i < items.length; i += 20) await Promise.all(items.slice(i, i + 20).map(first));
     if (gone.length) await admin.rpc("push_forget", { p_endpoints: gone });
     console.log(`push: sent ${sent}, failed ${failed}, removed ${gone.length}`);
   }

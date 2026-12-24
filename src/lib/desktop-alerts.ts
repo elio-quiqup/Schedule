@@ -30,7 +30,11 @@ async function connect(welcome: boolean) {
   if (kErr || !key) throw new Error(kErr?.message ?? "Desktop notifications aren't set up yet.");
   await navigator.serviceWorker.register("/sw.js", { scope: "/", updateViaCache: "none" });
   const reg = await navigator.serviceWorker.ready;
-  const sub = (await reg.pushManager.getSubscription()) ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: toBytes(key as string) }));
+  const sub = (await reg.pushManager.getSubscription()) ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: toBytes(key as string) }).catch((e) => {
+    // Brave ships with this off, and its own error says nothing useful.
+    if ("brave" in navigator) throw new Error("Brave blocks them by default. In Brave's settings, search for \"push messaging\", turn on \"Use Google services for push messaging\", restart Brave and try again.");
+    throw e;
+  }));
   const j = sub.toJSON();
   const { error } = await sb.rpc("push_subscribe", { p_endpoint: sub.endpoint, p_p256dh: j.keys?.p256dh, p_auth: j.keys?.auth, p_welcome: welcome });
   if (error) { await sub.unsubscribe(); throw new Error(error.message); }
@@ -91,7 +95,7 @@ export function useDesktopAlerts(personId: string) {
       localStorage.removeItem(offKey(personId));
       await connect(true);
       setState({ enabled: true, permission, loading: false });
-      toast.success("Desktop notifications are on", { description: "You should see a test one in a few seconds." });
+      toast.success("Desktop notifications are on", { description: "You should see a test one within a minute." });
     } catch (e) {
       setState({ enabled: false, permission, loading: false });
       fail(e);
