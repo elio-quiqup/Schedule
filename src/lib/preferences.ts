@@ -181,8 +181,8 @@ export function smartAssign(args: {
     while (need > 0) {
       const free = days.map((_, i) => i).filter(empty);
       if (!free.length) break;
-      // under the max-off limit first, then the day that can best spare someone, then the fewest people off
-      free.sort((a, b) => Number(underLimit(b)) - Number(underLimit(a)) || room(team, b) - room(team, a) || (offCount.get(`${team}|${a}`) ?? 0) - (offCount.get(`${team}|${b}`) ?? 0));
+      // under the max-off limit first, then the day that can best spare someone, then the weekend, then the fewest people off
+      free.sort((a, b) => Number(underLimit(b)) - Number(underLimit(a)) || room(team, b) - room(team, a) || Number(b >= 5) - Number(a >= 5) || (offCount.get(`${team}|${a}`) ?? 0) - (offCount.get(`${team}|${b}`) ?? 0));
       give(free[0], "other");
     }
   }

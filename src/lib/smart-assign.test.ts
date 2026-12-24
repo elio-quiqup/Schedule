@@ -113,6 +113,12 @@ describe("smart assign keeps the minimums and everyone's day off", () => {
     expect(offDays(r, "aya")).toEqual([days[6]]); // Sunday has room, so the 1st choice stands
   });
 
+  it("puts the spare day off on Saturday, not Monday, when both need the same people", () => {
+    const r = plan(new Map([leave("zahraa", days[1])])); // Monday and Saturday both need 7
+    const off = (d: string) => names.filter((n) => offDays(r, n).includes(d)).length;
+    expect([off(days[0]), off(days[5])]).toEqual([1, 2]);
+  });
+
   it("still follows a pick when every day is equally short", () => {
     const tight = { ...real, staffing: [0, 1, 2, 3, 4, 5, 6].map((d) => rule("6", d, 20)) } as WorkspaceData;
     expect(offDays(plan(new Map(), tight), "alaa")).toEqual([days[6]]);

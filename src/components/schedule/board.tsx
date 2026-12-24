@@ -1330,6 +1330,9 @@ export function ScheduleBoard() {
             days={days}
             data={data}
             overrides={overrides}
+            cells={cells}
+            fixedOff={fixedOff}
+            daysOffPerPerson={Math.max(0, 7 - (prefSettings ?? DEFAULT_SETTINGS(workspace.id)).working_days_per_week)}
             initialTeam={team}
             onSaved={loadWeek}
           />

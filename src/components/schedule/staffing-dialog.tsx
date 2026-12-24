@@ -12,11 +12,13 @@ import { Select } from "../pickers";
 import { useApp } from "../app-context";
 import { supabase } from "@/lib/supabase/client";
 import { cn } from "@/lib/cn";
-import { can } from "@/lib/types";
+import { can, type Assignment } from "@/lib/types";
 import type { WorkspaceData } from "@/lib/use-workspace-data";
 import { allowedTemplates } from "@/lib/preferences";
 import { defaultCoverage, defaultStaffing, type MinMax, type WeekOverrides } from "@/lib/week-staffing";
-import { alpha } from "./logic";
+import { weekLoad } from "@/lib/week-load";
+import { LoadRows, LoadWarnings } from "../staffing-load";
+import { alpha, cellKey } from "./logic";
 
 const WD_OF_INDEX = (i: number) => (i + 1) % 7; // board columns are Mon..Sun; weekday 0 = Sunday
 const sKey = (team: string, tpl: string, wd: number) => `${team}|${tpl}|${wd}`;
@@ -24,10 +26,11 @@ const cKey = (team: string, wd: number) => `${team}|${wd}`;
 const num = (s: string): number | null => (s.trim() === "" ? null : Math.max(0, Math.floor(Number(s))));
 
 export function StaffingDialog({
-  open, onOpenChange, weekStart, days, data, overrides, initialTeam, onSaved,
+  open, onOpenChange, weekStart, days, data, overrides, initialTeam, onSaved, cells, fixedOff, daysOffPerPerson,
 }: {
   open: boolean; onOpenChange: (v: boolean) => void; weekStart: string; days: string[];
   data: WorkspaceData; overrides: WeekOverrides; initialTeam: string; onSaved: () => void;
+  cells: Map<string, Assignment>; fixedOff: Set<string>; daysOffPerPerson: number;
 }) {
   const { me, workspace } = useApp();
   const teams = data.teams.filter((t) => !t.archived);
@@ -58,6 +61,19 @@ export function StaffingDialog({
     const k = cKey(team, wd);
     return cov.has(k) ? cov.get(k)! : saved.c.has(k) ? saved.c.get(k)! : defaultCoverage(data, team, wd);
   };
+  // The numbers added up, with the edits on screen, against who is there this week.
+  const crew = data.people.filter((p) => p.active && p.workspace_id === workspace.id && p.team_id === team);
+  const isAway = (pid: string, d: string) => { const k = cells.get(cellKey(pid, d))?.kind; return !!k && k !== "shift" && k !== "off"; };
+  const load = weekLoad({
+    headcount: crew.length,
+    needed: days.map((_, i) => tpls.reduce((s, t) => s + (getS(t.id, WD_OF_INDEX(i)).min ?? 0), 0)),
+    away: days.map((d) => crew.filter((p) => isAway(p.id, d)).length),
+    maxOff: days.map((_, i) => getC(WD_OF_INDEX(i))),
+    daysOff: crew.reduce((s, p) => s + Math.min(
+      daysOffPerPerson + (days.some((d) => fixedOff.has(cellKey(p.id, d))) ? 1 : 0),
+      days.filter((d) => !isAway(p.id, d)).length,
+    ), 0),
+  });
   const sameMM = (a: MinMax, b: MinMax) => a.min === b.min && a.max === b.max;
 
   const setS = (tpl: string, wd: number, patch: Partial<MinMax>) =>
@@ -171,6 +187,8 @@ export function StaffingDialog({
         </div>
       </div>
 
+      <LoadWarnings load={load} />
+
       <div className="mt-4 overflow-x-auto">
         <table className="w-full min-w-[760px] border-separate border-spacing-1 text-[12px]">
           <thead>
@@ -180,6 +198,7 @@ export function StaffingDialog({
             </tr>
           </thead>
           <tbody>
+            <LoadRows load={load} />
             {tpls.map((t) => (
               <tr key={t.id}>
                 <td>

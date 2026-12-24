@@ -14,6 +14,9 @@ import { alpha } from "../schedule/logic";
 import { cn } from "@/lib/cn";
 import { Select, TimeInput } from "../pickers";
 import { DEFAULT_SETTINGS, type PrefSettings } from "@/lib/preferences";
+import { defaultCoverage, defaultStaffing } from "@/lib/week-staffing";
+import { weekLoad } from "@/lib/week-load";
+import { LoadRows, LoadWarnings } from "../staffing-load";
 import { FixedOffSettingsCard } from "./fixed-off-settings";
 
 type P = { data: WorkspaceData; reload: () => void };
@@ -498,6 +501,21 @@ export function StaffingSection({ data, reload }: P) {
   const allowed = data.teamShifts.filter((x) => x.team_id === team).map((x) => x.shift_template_id);
   const tpls = data.templates.filter((t) => !t.archived && (allowed.length === 0 || allowed.includes(t.id)));
 
+  const { workspace } = useApp();
+  const [workDays, setWorkDays] = useState(DEFAULT_SETTINGS(workspace.id).working_days_per_week);
+  useEffect(() => {
+    supabase().from("preference_settings").select("working_days_per_week").eq("workspace_id", workspace.id).maybeSingle()
+      .then(({ data: s }: { data: { working_days_per_week: number } | null }) => { if (s) setWorkDays(s.working_days_per_week); });
+  }, [workspace.id]);
+  const headcount = data.people.filter((p) => p.active && p.workspace_id === workspace.id && p.team_id === team).length;
+  const weekdays = COLS.slice(1).map((c) => c.wd!);
+  const load = weekLoad({
+    headcount,
+    needed: weekdays.map((wd) => tpls.reduce((s, t) => s + (defaultStaffing(data, team, t.id, wd).min ?? 0), 0)),
+    maxOff: weekdays.map((wd) => defaultCoverage(data, team, wd)),
+    daysOff: headcount * Math.max(0, 7 - workDays),
+  });
+
   async function saveRule(tplId: string, wd: number | null, field: "min_people" | "max_people", val: number | null) {
     const existing = data.staffing.find((r) => r.team_id === team && r.shift_template_id === tplId && r.weekday === wd);
     const next = { min_people: existing?.min_people ?? null, max_people: existing?.max_people ?? null, [field]: val };
@@ -521,6 +539,7 @@ export function StaffingSection({ data, reload }: P) {
     <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
       <Card title="Staffing" description='How many people each shift needs. Min is the fewest; Max is the most. "Every day" is the default and a weekday overrides it. Leave blank for none.'>
         <Segmented size="sm" value={team} onChange={setTeam} options={teams.map((t) => ({ value: t.id, label: t.name }))} />
+        <LoadWarnings load={load} />
         <div className="mt-4 overflow-x-auto">
           <table className="w-full min-w-[820px] border-separate border-spacing-1.5 text-[12px]">
             <thead>
@@ -530,6 +549,7 @@ export function StaffingSection({ data, reload }: P) {
               </tr>
             </thead>
             <tbody>
+              <LoadRows load={load} lead={1} />
               {tpls.map((t) => (
                 <tr key={t.id}>
                   <td>
