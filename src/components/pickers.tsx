@@ -14,18 +14,18 @@ export type Option = { value: string; label: string; color?: string };
 const EMPTY = "__empty__"; // Radix Select doesn't allow "" as an item value
 
 export function Select({
-  value, onChange, options, placeholder, size = "md", className, ariaLabel,
+  value, onChange, options, placeholder, size = "md", className, ariaLabel, disabled,
 }: {
   value: string; onChange: (v: string) => void; options: Option[]; placeholder?: string;
-  size?: "sm" | "md"; className?: string; ariaLabel?: string;
+  size?: "sm" | "md"; className?: string; ariaLabel?: string; disabled?: boolean;
 }) {
   const current = options.find((o) => o.value === value);
   return (
-    <RS.Root value={value === "" ? EMPTY : value} onValueChange={(v) => onChange(v === EMPTY ? "" : v)}>
+    <RS.Root disabled={disabled} value={value === "" ? EMPTY : value} onValueChange={(v) => onChange(v === EMPTY ? "" : v)}>
       <RS.Trigger
         aria-label={ariaLabel}
         className={cn(
-          "press inline-flex min-w-0 items-center gap-2 border border-line bg-surface-2 text-left outline-none hover:border-line-strong focus-visible:border-accent/60 data-[state=open]:border-accent/60",
+          "press inline-flex min-w-0 items-center gap-2 border border-line bg-surface-2 text-left outline-none disabled:pointer-events-none disabled:opacity-50 hover:border-line-strong focus-visible:border-accent/60 data-[state=open]:border-accent/60",
           size === "sm" ? "h-8 rounded-lg px-2.5 text-[12px]" : "h-10 rounded-xl px-3 text-[13px]",
           className,
         )}

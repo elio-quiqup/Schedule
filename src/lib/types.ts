@@ -42,6 +42,10 @@ export type Me = Person & { permissions: string[]; role_name: string | null; org
 
 export const can = (me: Me | null, perm: string) => !!me && (me.permissions.includes("*") || me.permissions.includes(perm));
 
+/** May they hand out these permissions? Same rule as can_grant() in the database, which decides: nobody gives more than
+ *  they have, and managing the organization covers everything except the Owner's full access. */
+export const canGrant = (me: Me | null, perms: string[] = []) => perms.every((p) => can(me, p) || (p !== "*" && can(me, "org.manage")));
+
 export const PERMISSIONS: { key: string; label: string; hint: string }[] = [
   { key: "org.manage", label: "Manage organization", hint: "Workspaces, positions and roles" },
   { key: "settings.manage", label: "Manage settings", hint: "Shifts, tags, keys, staffing, preference rules" },

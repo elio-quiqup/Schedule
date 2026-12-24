@@ -8,7 +8,7 @@ import { useApp } from "./app-context";
 import { Button, ColorPicker, Field, Input, Sheet, Skeleton, Switch } from "./ui";
 import { supabase } from "@/lib/supabase/client";
 import { useWorkspaceData } from "@/lib/use-workspace-data";
-import { can, type Person } from "@/lib/types";
+import { can, canGrant, type Person } from "@/lib/types";
 import { cn } from "@/lib/cn";
 import { DEFAULT_PAGE_SIZE, PAGE_SIZES, Pagination } from "./pagination";
 import { Select as ThemedSelect } from "./pickers";
@@ -43,6 +43,13 @@ export function PeoplePage() {
   if (!data) return <div className="p-6"><Skeleton className="h-8 w-40" /><Skeleton className="mt-6 h-64" /></div>;
 
   const name = (arr: { id: string; name: string }[], id: string | null | undefined) => arr.find((x) => x.id === id)?.name ?? "—";
+
+  // The database refuses these too; here they just aren't offered.
+  const roleOf = (id: string | null | undefined) => data.roles.find((r) => r.id === id);
+  const above = (p: Person) => !canGrant(me, roleOf(p.role_id)?.permissions);
+  const editing = edit?.id ? data.allPeople.find((p) => p.id === edit.id) : undefined;
+  const editingAbove = !!editing && above(editing);
+  const noRole = editing?.id === me.id ? "Someone else has to change your role." : editingAbove ? "They have more access than you. Ask an owner or admin." : null;
 
   async function save() {
     if (!edit) return;
@@ -123,9 +130,9 @@ export function PeoplePage() {
               <CM.Content className="menu-panel anim-pop">
                 <div className="menu-label">{p.full_name}</div>
                 <CM.Item className="menu-item" onSelect={() => setEdit({ ...p })}><Pencil size={14} /> Edit</CM.Item>
-                {p.active
+                {p.id !== me.id && !above(p) && (p.active
                   ? <CM.Item className="menu-item text-bad" onSelect={() => setActive(p, false)}><UserX size={14} /> Deactivate</CM.Item>
-                  : <CM.Item className="menu-item" onSelect={() => setActive(p, true)}><UserCheck size={14} /> Reactivate</CM.Item>}
+                  : <CM.Item className="menu-item" onSelect={() => setActive(p, true)}><UserCheck size={14} /> Reactivate</CM.Item>)}
               </CM.Content>
             </CM.Portal>
           </CM.Root>
@@ -155,7 +162,7 @@ export function PeoplePage() {
               <Input value={edit.display_name} onChange={(e) => setEdit({ ...edit, display_name: e.target.value })} />
             </Field>
             <Field label="Google sign-in email" hint="When this person signs in with Google using this email, they're linked automatically.">
-              <Input type="email" value={edit.email ?? ""} onChange={(e) => setEdit({ ...edit, email: e.target.value })} placeholder="name@quiqup.com" />
+              <Input type="email" disabled={editingAbove} value={edit.email ?? ""} onChange={(e) => setEdit({ ...edit, email: e.target.value })} placeholder="name@quiqup.com" />
             </Field>
             <div className="grid grid-cols-2 gap-3">
               <Field label="Workspace">
@@ -163,8 +170,8 @@ export function PeoplePage() {
               </Field>
               <Field label="Team"><Select value={edit.team_id ?? ""} onChange={(v) => setEdit({ ...edit, team_id: v || null })} options={data.teams} empty="No team" /></Field>
               <Field label="Position"><Select value={edit.position_id ?? ""} onChange={(v) => setEdit({ ...edit, position_id: v || null })} options={data.positions} empty="None" /></Field>
-              <Field label="Role" hint="What they can do in the app">
-                <Select value={edit.role_id ?? ""} onChange={(v) => setEdit({ ...edit, role_id: v || null })} options={data.roles} empty="None" />
+              <Field label="Role" hint={noRole ?? "What they can do in the app"}>
+                <Select value={edit.role_id ?? ""} onChange={(v) => setEdit({ ...edit, role_id: v || null })} options={data.roles.filter((r) => r.id === editing?.role_id || canGrant(me, r.permissions))} empty="None" disabled={!!noRole} />
               </Field>
             </div>
           </div>
@@ -174,8 +181,8 @@ export function PeoplePage() {
   );
 }
 
-function Select({ value, onChange, options, empty }: { value: string; onChange: (v: string) => void; options: { id: string; name: string; color?: string }[]; empty?: string }) {
+function Select({ value, onChange, options, empty, disabled }: { disabled?: boolean; value: string; onChange: (v: string) => void; options: { id: string; name: string; color?: string }[]; empty?: string }) {
   return (
-    <ThemedSelect value={value} onChange={onChange} options={[...(empty ? [{ value: "", label: empty }] : []), ...options.map((o) => ({ value: o.id, label: o.name, color: o.color }))]} />
+    <ThemedSelect disabled={disabled} value={value} onChange={onChange} options={[...(empty ? [{ value: "", label: empty }] : []), ...options.map((o) => ({ value: o.id, label: o.name, color: o.color }))]} />
   );
 }
