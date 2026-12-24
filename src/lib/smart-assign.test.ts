@@ -201,6 +201,24 @@ describe("smart assign for a team that keeps people free every hour", () => {
     expect(on(r, days[0]).filter((s) => s === "10").length).toBeGreaterThanOrEqual(2);
   });
 
+  it("follows the shift numbers typed for a day, even when an hour stays low", () => {
+    // Saturday: six work, and the minimums place all six with one closer. The hours ask for two.
+    const saturday = { ...hourly, staffing: [["6", 2], ["7", 1], ["8", 2], ["10", 1]].map(([id, min]) => ({ id: `sat${id}`, team_id: T, shift_template_id: id as string, weekday: 6, min_people: min as number, max_people: null })) } as WorkspaceData;
+    const off = ["a", "b"].map((id): [string, Assignment] => [cellKey(id, days[5]), {
+      workspace_id: WS, person_id: id, date: days[5], kind: "off", shift_template_id: null, segments: null, overtime_segments: null, leave_type_id: null, location: "onsite", key_id: null, tag_ids: [],
+    }]);
+    const r = plan(all7, new Map(off), saturday);
+    expect([...on(r, days[5])].sort()).toEqual(["10", "6", "6", "7", "8", "8"]);
+    expect(r.short.filter((x) => x.date === days[5])).toEqual([]);
+    expect(r.thin.filter((x) => x.date === days[5])[0].hours.map((h) => h.hour)).toEqual([17, 18]);
+  });
+
+  it("spares more days off on the weekend when it keeps fewer people free then", () => {
+    const quiet = { ...hourly, teamRules: [{ ...hourly.teamRules[0], min_free_weekend: 1 }] } as WorkspaceData;
+    const offs = (d: WorkspaceData) => { const r = plan(new Map(), new Map(), d); expect(r.thin).toEqual([]); return 16 - on(r, days[5]).length - on(r, days[6]).length; };
+    expect(offs(quiet)).toBeGreaterThan(offs(hourly));
+  });
+
   it("without the number, nothing changes", () => {
     const r = plan(all7, new Map(), { ...hourly, teamRules: [] });
     expect(r.thin).toEqual([]);

@@ -18,7 +18,7 @@ import { allowedTemplates } from "@/lib/preferences";
 import { defaultCoverage, defaultStaffing, type MinMax, type WeekOverrides } from "@/lib/week-staffing";
 import { weekLoad } from "@/lib/week-load";
 import { offChatTasks, type HourShift } from "@/lib/hour-coverage";
-import { cellShift, mixShifts, peopleNeeded, teamHours, templateShift } from "@/lib/cover-hours";
+import { cellShift, minFreeOn, mixShifts, peopleNeeded, teamHours, templateShift } from "@/lib/cover-hours";
 import { useTaskTemplates } from "@/lib/tasks-data";
 import { LoadRows, LoadWarnings } from "../staffing-load";
 import { HourRows } from "../hour-rows";
@@ -93,7 +93,7 @@ export function StaffingDialog({
     headcount: crew.length,
     needed: days.map((d, i) => minFree == null || !open
       ? tpls.reduce((s, t) => s + (getS(t.id, WD_OF_INDEX(i)).min ?? 0), 0)
-      : peopleNeeded({ shifts: mixShifts(tpls, (id) => getS(id, WD_OF_INDEX(i))), tasks: offChatTasks(tasks ?? [], team, WD_OF_INDEX(i), d).timed, hours: teamHours(tpls), minFree }, crew.length)),
+      : peopleNeeded({ shifts: mixShifts(tpls, (id) => getS(id, WD_OF_INDEX(i))), tasks: offChatTasks(tasks ?? [], team, WD_OF_INDEX(i), d).timed, hours: teamHours(tpls), minFree: minFreeOn(data.teamRules, team, WD_OF_INDEX(i))! }, crew.length)),
     away: days.map((d) => crew.filter((p) => isAway(p.id, d)).length),
     maxOff: days.map((_, i) => getC(WD_OF_INDEX(i))),
     daysOff: crew.reduce((s, p) => s + Math.min(
@@ -268,7 +268,7 @@ export function StaffingDialog({
             <HourRows
               team={team}
               limit={data.teamRules.find((r) => r.team_id === team)?.warn_left}
-              minFree={minFree}
+              minFree={minFree} weekendFree={minFreeOn(data.teamRules, team, 6)}
               days={days.map((d, i) => ({ weekday: WD_OF_INDEX(i), date: d, shifts: minFree != null ? onDay(d)
                 : tpls.map((t) => ({ ...templateShift(t, getS(t.id, WD_OF_INDEX(i)).min ?? 0), booked: bookedOn(t, d) })) }))}
             />

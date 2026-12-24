@@ -18,7 +18,7 @@ import { weekLoad } from "@/lib/week-load";
 import { LoadRows, LoadWarnings } from "../staffing-load";
 import { HourRows } from "../hour-rows";
 import { offChatTasks } from "@/lib/hour-coverage";
-import { mixShifts, peopleNeeded, teamHours, templateShift } from "@/lib/cover-hours";
+import { minFreeOn, mixShifts, peopleNeeded, teamHours, templateShift } from "@/lib/cover-hours";
 import { useTaskTemplates } from "@/lib/tasks-data";
 import { FixedOffSettingsCard } from "./fixed-off-settings";
 import { InlineText, insert, update, type P } from "./common";
@@ -385,11 +385,12 @@ export function StaffingSection({ data, reload }: P) {
   const weekdays = COLS.slice(1).map((c) => c.wd!);
   const { data: tasks } = useTaskTemplates(workspace.id);
   const minFree = data.teamRules.find((r) => r.team_id === team)?.min_free ?? null;
+  const weekendFree = data.teamRules.find((r) => r.team_id === team)?.min_free_weekend ?? null;
   const load = weekLoad({
     headcount,
     needed: weekdays.map((wd) => minFree == null
       ? tpls.reduce((s, t) => s + (defaultStaffing(data, team, t.id, wd).min ?? 0), 0)
-      : peopleNeeded({ shifts: mixShifts(tpls, (id) => defaultStaffing(data, team, id, wd)), tasks: offChatTasks(tasks ?? [], team, wd).timed, hours: teamHours(tpls), minFree }, headcount)),
+      : peopleNeeded({ shifts: mixShifts(tpls, (id) => defaultStaffing(data, team, id, wd)), tasks: offChatTasks(tasks ?? [], team, wd).timed, hours: teamHours(tpls), minFree: minFreeOn(data.teamRules, team, wd)! }, headcount)),
     maxOff: weekdays.map((wd) => defaultCoverage(data, team, wd)),
     daysOff: headcount * Math.max(0, 7 - workDays),
   });
@@ -406,10 +407,11 @@ export function StaffingSection({ data, reload }: P) {
     reload();
     return true;
   }
-  async function saveMinFree(val: number | null) {
-    if (val != null && (val < 1 || val > 50)) { toast.error("Use a number from 1 to 50, or leave it blank"); return false; }
+  async function saveMinFree(field: "min_free" | "min_free_weekend", val: number | null) {
+    const least = field === "min_free" ? 1 : 0;
+    if (val != null && (val < least || val > 50)) { toast.error(`Use a number from ${least} to 50, or leave it blank`); return false; }
     // Only this column: the team's other rules stay as they are.
-    const { data: rows, error } = await supabase().from("team_rules").upsert({ team_id: team, min_free: val }).select("team_id");
+    const { data: rows, error } = await supabase().from("team_rules").upsert({ team_id: team, [field]: val }).select("team_id");
     if (error || !rows?.length) { toast.error("Couldn't save", { description: error?.message ?? "You may not have access to change this team." }); return false; }
     reload();
     return true;
@@ -427,11 +429,16 @@ export function StaffingSection({ data, reload }: P) {
         <Segmented size="sm" value={team} onChange={setTeam} options={teams.map((t) => ({ value: t.id, label: t.name }))} />
         <div className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-line px-4 py-3 text-[13px]">
           <span className="font-medium">Keep at least</span>
-          <span className="w-16"><NumCell key={team} label="People free every hour" value={minFree} placeholder="–" onSave={saveMinFree} /></span>
+          <span className="w-16"><NumCell key={team} label="People free every hour" value={minFree} placeholder="–" onSave={(v) => saveMinFree("min_free", v)} /></span>
           <span className="font-medium">people free every hour</span>
+          {minFree != null && <>
+            <span className="font-medium">and</span>
+            <span className="w-16"><NumCell key={`${team}-weekend`} label="People free every hour on weekends" value={weekendFree} placeholder={`${minFree}`} onSave={(v) => saveMinFree("min_free_weekend", v)} /></span>
+            <span className="font-medium">on weekends</span>
+          </>}
           <span className="w-full text-[12px] text-text-3">
-            Free means on shift, not on a break and not on a task that takes them offline. Smart assign covers every hour first, then the shift minimums below, then preferences.
-            Leave it blank to use only the shift minimums.
+            Free means on shift, not on a break and not on a task that takes them offline. Smart assign follows the shift numbers below first, then covers every hour with the people left, then preferences.
+            Leave the first box blank to use only the shift numbers{minFree != null && <>, or the weekend box blank to keep {minFree} all week</>}.
           </span>
         </div>
         <LoadWarnings load={load} />

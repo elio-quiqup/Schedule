@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bestMixes, cellShift, peopleNeeded, teamHours, templateShift, thinHours, thinText } from "./cover-hours";
+import { bestMixes, cellShift, minFreeOn, peopleNeeded, teamHours, templateShift, thinHours, thinText } from "./cover-hours";
 import type { Assignment, ShiftTemplate } from "./types";
 
 const t = (start: string, end: string, brk = 60) => ({ segments: [{ start, end }], break_minutes: brk });
@@ -26,9 +26,9 @@ describe("covering every hour", () => {
     expect(mixes.length).toBeGreaterThan(1);
   });
 
-  it("covers hours before shift minimums, and never goes over a maximum when it can help it", () => {
+  it("follows shift minimums before hours, and never goes over a maximum when it can help it", () => {
     const wants = shifts.map((s, k) => (k === 1 ? { ...s, lack: 3 } : s));
-    expect(bestMixes({ ...day, shifts: wants }, 5).mixes).toEqual([[2, 1, 2]]);
+    expect(bestMixes({ ...day, shifts: wants }, 5).mixes).toEqual([[1, 3, 1]]);
     const capped = shifts.map((s, k) => (k === 2 ? { ...s, room: 1 } : s));
     expect(bestMixes({ ...day, shifts: capped }, 5).mixes.every((m) => m[2] <= 1)).toBe(true);
   });
@@ -60,6 +60,16 @@ describe("covering every hour", () => {
     expect(cellShift(cell({ overtime_segments: [{ start: "15:00", end: "17:00" }] }), tpl)?.segments).toHaveLength(2);
     // Overtime inside the shift doesn't make two people of one.
     expect(cellShift(cell({ overtime_segments: [{ start: "14:00", end: "15:00" }] }), tpl)?.segments).toHaveLength(1);
+  });
+
+  it("can keep fewer people free on weekends", () => {
+    const rule = (min_free: number | null, min_free_weekend?: number | null) => [{ team_id: "t", fixed_off_cap: null, dayoff_weekdays: null, min_free, min_free_weekend }];
+    const week = (r: ReturnType<typeof rule>) => [1, 5, 6, 0].map((wd) => minFreeOn(r, "t", wd));
+    expect(week(rule(2, 1))).toEqual([2, 2, 1, 1]);
+    expect(week(rule(2, 0))).toEqual([2, 2, 0, 0]);
+    expect(week(rule(2))).toEqual([2, 2, 2, 2]);
+    expect(week(rule(null, 1))).toEqual([null, null, null, null]);
+    expect(minFreeOn(rule(2), "another", 1)).toBeNull();
   });
 
   it("reads hours in a row as one", () => {

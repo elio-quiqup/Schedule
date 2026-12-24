@@ -2,9 +2,17 @@
 // and which mixes of shifts cover a day best. Smart assign, the staffing screens and the schedule all use this.
 import type { Assignment, Segment, ShiftTemplate } from "./types";
 import { hourCoverage, type HourShift, type HourTask } from "./hour-coverage";
+import type { TeamRule } from "./fixed-off";
 import { fmtTime, toMin } from "./time";
 
 export type ThinHour = { hour: number; free: number };
+
+/** People a team keeps free every hour on a weekday (0 = Sunday). null = it only uses shift minimums. */
+export function minFreeOn(rules: TeamRule[], team: string, weekday: number): number | null {
+  const r = rules.find((x) => x.team_id === team);
+  if (r?.min_free == null) return null;
+  return weekday === 0 || weekday === 6 ? r.min_free_weekend ?? r.min_free : r.min_free;
+}
 type ShiftTimes = Pick<ShiftTemplate, "segments" | "break_minutes" | "break_from" | "break_until">;
 
 export const templateShift = (t: ShiftTimes, people: number): HourShift =>
@@ -51,7 +59,8 @@ const ways = (n: number, k: number) => { let w = 1; for (let i = 1; i < k; i++) 
 
 /**
  * The best ways to spread `n` more people over the shifts, as people per shift. In this order: no shift over its
- * maximum, as few thin hours as possible (nobody free counts more than one), then the shift minimums.
+ * maximum, the shift minimums, then as few thin hours as possible (nobody free counts more than one). Numbers someone
+ * typed for a shift win; the hours decide where everyone else goes.
  * All of them are returned, so preferences can choose. A mix with fewer than `n` people leaves the rest free to go anywhere.
  */
 export function bestMixes(day: Day, n: number): { mixes: number[][]; covered: boolean } {
@@ -62,7 +71,7 @@ export function bestMixes(day: Day, n: number): { mixes: number[][]; covered: bo
     const lack = v.reduce((s, x, k) => s + Math.max(0, shifts[k].lack - x), 0);
     const thin = thinHours([...fixed, ...v.map((x, k) => templateShift(shifts[k].shift, x))], tasks, hours, minFree)
       .reduce((s, h) => s + (minFree - h.free) ** 2, 0);
-    return over * 1e9 + thin * 1e4 + lack;
+    return over * 1e9 + lack * 1e6 + thin;
   };
   // A big team has too many mixes to try them all: spread as many as we can, then add the others one by one.
   let size = n;
