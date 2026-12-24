@@ -73,14 +73,21 @@ export type SmartResult = {
   changes: { key: string; after: Assignment }[];
   order: { person: Person; score: number }[];
   stats: { shiftP1: number; shiftP2: number; shiftOther: number; offP1: number; offP2: number; offOther: number; offFixed: number; noPref: number };
+  /** Shifts still under their minimum once the plan is in. `available`/`needed` are for the whole team that day. */
+  short: { date: string; team_id: string; shift_template_id: string; have: number; min: number; available: number; needed: number }[];
+  /** People who still have fewer days off than the week gives them, because nothing was free. */
+  noDayOff: Person[];
 };
 
 /**
  * Fills EMPTY cells for the people given. Highest owed points go first; earlier submission breaks ties.
  * Fixed days off (`fixedOff`, keys from cellKey) are placed first for everyone: they count toward the
  * max-off limit, and that week the person gets one more day off than usual (the regular one stays a preference).
- * Days off first (P1, then P2, within the max-off limit), then shifts (P1, then P2, within staffing max;
- * otherwise the shift most below its minimum). Never touches a cell that already has something in it.
+ * Staffing minimums win over preferences; what can't be met is returned in `short`.
+ * Days off first: P1, then P2, unless that takes the day below its minimums while another day has room.
+ * Leave and sick days are not days off, so they never use up someone's day off.
+ * Then shifts: P1, then P2, as long as the people left that day can still cover every minimum;
+ * otherwise a shift that is short. Never touches a cell that already has something in it.
  */
 export function smartAssign(args: {
   workspaceId: string; days: string[]; people: Person[]; cells: Map<string, Assignment>;
@@ -114,6 +121,21 @@ export function smartAssign(args: {
       ?? data.staffing.find((r) => r.team_id === team && r.shift_template_id === tpl && r.weekday === null);
   };
 
+  // What each day needs, from the shifts a team can work.
+  const teamTpls = new Map<string, ShiftTemplate[]>();
+  const tplsOf = (team: string) => {
+    if (!teamTpls.has(team)) teamTpls.set(team, allowedTemplates({ team_id: team === "none" ? null : team }, data));
+    return teamTpls.get(team)!;
+  };
+  const count = (team: string, tpl: string, i: number) => tplCount.get(`${team}|${tpl}|${i}`) ?? 0;
+  const gap = (team: string, tpl: string, i: number) => (rule(team, tpl, i)?.min_people ?? 0) - count(team, tpl, i);
+  const needed = (team: string, i: number) => tplsOf(team).reduce((s, t) => s + (rule(team, t.id, i)?.min_people ?? 0), 0);
+  const headcount = new Map<string, number>();
+  for (const p of data.people) if (p.active && p.workspace_id === workspaceId) bump(headcount, p.team_id ?? "none");
+  const available = (team: string, i: number) => (headcount.get(team) ?? 0) - (offCount.get(`${team}|${i}`) ?? 0);
+  /** How many more people could be off that day without going under the minimums. */
+  const room = (team: string, i: number) => available(team, i) - needed(team, i);
+
   const order = [...people]
     .map((p) => ({ person: p, score: scores.get(p.id) ?? 0, pref: prefs.get(p.id) }))
     .sort((a, b) =>
@@ -139,10 +161,13 @@ export function smartAssign(args: {
   // 1) Days off
   for (const { person: p, pref } of order) {
     const team = teamOf.get(p.id) ?? "none";
-    const have = days.filter((_, i) => { const a = get(p.id, i); return a && a.kind !== "shift"; }).length;
+    const have = days.filter((_, i) => { const a = get(p.id, i); return a?.kind === "off"; }).length;
     let need = offsWanted + (hasFixed(p.id) ? 1 : 0) - have;
     const empty = (i: number) => !get(p.id, i);
-    const fits = (i: number) => { const m = maxOff(team, i); return m == null || (offCount.get(`${team}|${i}`) ?? 0) < m; };
+    const underLimit = (i: number) => { const m = maxOff(team, i); return m == null || (offCount.get(`${team}|${i}`) ?? 0) < m; };
+    // A pick is fine if the day keeps its minimums, or if no other free day would do better.
+    const fits = (i: number) => underLimit(i)
+      && (room(team, i) > 0 || days.every((_, j) => !empty(j) || !underLimit(j) || room(team, j) <= room(team, i)));
     const give = (i: number, kind: "p1" | "p2" | "other") => {
       out.set(cellKey(p.id, days[i]), blankAssignment(workspaceId, p.id, days[i]));
       bump(offCount, `${team}|${i}`);
@@ -156,39 +181,46 @@ export function smartAssign(args: {
     while (need > 0) {
       const free = days.map((_, i) => i).filter(empty);
       if (!free.length) break;
-      // fewest people off that day; prefer days with room under the limit
-      free.sort((a, b) => Number(fits(b)) - Number(fits(a)) || (offCount.get(`${team}|${a}`) ?? 0) - (offCount.get(`${team}|${b}`) ?? 0));
+      // under the max-off limit first, then the day that can best spare someone, then the fewest people off
+      free.sort((a, b) => Number(underLimit(b)) - Number(underLimit(a)) || room(team, b) - room(team, a) || (offCount.get(`${team}|${a}`) ?? 0) - (offCount.get(`${team}|${b}`) ?? 0));
       give(free[0], "other");
     }
   }
 
   // 2) Shifts on the remaining empty days
+  const left = new Map<string, number>(); // team|i → people in the plan who still need a shift that day
+  for (const { person: p } of order) days.forEach((_, i) => { if (!get(p.id, i)) bump(left, `${teamOf.get(p.id) ?? "none"}|${i}`); });
+  /** People left that day beyond what the shifts under their minimum still need. */
+  const spare = (team: string, i: number) =>
+    (left.get(`${team}|${i}`) ?? 0) - tplsOf(team).reduce((s, t) => s + Math.max(0, gap(team, t.id, i)), 0);
   for (const { person: p, pref } of order) {
     const team = teamOf.get(p.id) ?? "none";
-    const allowed = allowedTemplates(p, data);
+    const allowed = tplsOf(team);
     const allowedIds = new Set(allowed.map((t) => t.id));
     let p1Days = 0, p2Days = 0, otherDays = 0;
-    const count = (tpl: string, i: number) => tplCount.get(`${team}|${tpl}|${i}`) ?? 0;
-    const underMax = (tpl: string, i: number) => { const r = rule(team, tpl, i); return r?.max_people == null || count(tpl, i) < r.max_people; };
-    const gap = (tpl: string, i: number) => (rule(team, tpl, i)?.min_people ?? 0) - count(tpl, i);
+    const underMax = (tpl: string, i: number) => { const r = rule(team, tpl, i); return r?.max_people == null || count(team, tpl, i) < r.max_people; };
+    // Free to take: either the shift needs someone, or everyone else can still cover what's short.
+    const ok = (tpl: string, i: number) => underMax(tpl, i) && (gap(team, tpl, i) > 0 || spare(team, i) > 0);
     // One fallback shift for the whole week, so people without a pick (or who can't get it) keep a steady pattern.
     const openDays = days.map((_, i) => i).filter((i) => !get(p.id, i));
+    const total = (f: (i: number) => number) => openDays.reduce((s, i) => s + f(i), 0);
     const fallback = [...allowed].sort((a, b) =>
-      openDays.reduce((s, i) => s + (underMax(b.id, i) ? gap(b.id, i) : -99), 0) - openDays.reduce((s, i) => s + (underMax(a.id, i) ? gap(a.id, i) : -99), 0) ||
-      openDays.reduce((s, i) => s + count(a.id, i), 0) - openDays.reduce((s, i) => s + count(b.id, i), 0))[0]?.id ?? null;
+      total((i) => (underMax(b.id, i) ? gap(team, b.id, i) : -99)) - total((i) => (underMax(a.id, i) ? gap(team, a.id, i) : -99)) ||
+      total((i) => count(team, a.id, i)) - total((i) => count(team, b.id, i)))[0]?.id ?? null;
     days.forEach((d, i) => {
       if (get(p.id, i)) return;
       let pick: string | null = null, kind: "p1" | "p2" | "other" = "other";
-      if (pref?.shift_p1 && allowedIds.has(pref.shift_p1) && underMax(pref.shift_p1, i)) { pick = pref.shift_p1; kind = "p1"; }
-      else if (pref?.shift_p2 && allowedIds.has(pref.shift_p2) && underMax(pref.shift_p2, i)) { pick = pref.shift_p2; kind = "p2"; }
-      else if (fallback && underMax(fallback, i)) pick = fallback;
+      if (pref?.shift_p1 && allowedIds.has(pref.shift_p1) && ok(pref.shift_p1, i)) { pick = pref.shift_p1; kind = "p1"; }
+      else if (pref?.shift_p2 && allowedIds.has(pref.shift_p2) && ok(pref.shift_p2, i)) { pick = pref.shift_p2; kind = "p2"; }
+      else if (fallback && ok(fallback, i)) pick = fallback;
       else {
-        const ranked = allowed.filter((t) => underMax(t.id, i)).sort((a, b) => gap(b.id, i) - gap(a.id, i) || count(a.id, i) - count(b.id, i));
+        const ranked = allowed.filter((t) => underMax(t.id, i)).sort((a, b) => gap(team, b.id, i) - gap(team, a.id, i) || count(team, a.id, i) - count(team, b.id, i));
         pick = ranked[0]?.id ?? pref?.shift_p1 ?? fallback ?? null;
       }
       if (!pick) return;
       out.set(cellKey(p.id, d), { ...blankAssignment(workspaceId, p.id, d), kind: "shift", shift_template_id: pick });
       bump(tplCount, `${team}|${pick}|${i}`);
+      bump(left, `${team}|${i}`, -1);
       if (kind === "p1") p1Days++; else if (kind === "p2") p2Days++; else otherDays++;
     });
     if (p1Days + p2Days + otherDays > 0) {
@@ -198,7 +230,23 @@ export function smartAssign(args: {
     }
   }
 
+  const short: SmartResult["short"] = [];
+  for (const team of new Set(order.map(({ person: p }) => teamOf.get(p.id) ?? "none"))) {
+    days.forEach((date, i) => {
+      for (const t of tplsOf(team)) {
+        if (gap(team, t.id, i) <= 0) continue;
+        const have = count(team, t.id, i);
+        short.push({ date, team_id: team, shift_template_id: t.id, have, min: have + gap(team, t.id, i), available: available(team, i), needed: needed(team, i) });
+      }
+    });
+  }
+  const noDayOff = order.map(({ person }) => person).filter((p) => {
+    const kinds = days.map((_, i) => get(p.id, i)?.kind);
+    return kinds.includes("shift") && kinds.filter((k) => k === "off").length < offsWanted;
+  });
+
   return {
+    short, noDayOff,
     changes: [...out.entries()].map(([key, after]) => ({ key, after })),
     order: order.map(({ person, score }) => ({ person, score })),
     stats,

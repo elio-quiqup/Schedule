@@ -26,7 +26,7 @@ There are two orgs: **Quiqup (Test)**, seeded with the CS Beirut team for trying
 
 - **Preferences**: each week agents pick a 1st and 2nd choice shift and day off, plus where they'd like to work, inside the window set in Settings. Planners see everyone's picks, ordered by who is served first, and how each person does in the current draft.
 - **Scoring**: when a week is published, each person's picks are compared with the schedule and points are saved. Getting the 1st choice takes points off; getting the 2nd or neither adds points. Every number is set in Settings → Preferences and scoring.
-- **Smart assign**: on the schedule, fills the empty cells for the people in view: highest score first, 1st choice, then 2nd, within staffing and max-off limits. It can be undone.
+- **Smart assign**: on the schedule, fills the empty cells for the people in view. Everyone gets their day off (leave doesn't count as one) and the staffing minimums are covered first; then preferences, highest score first, 1st choice, then 2nd. Minimums it can't meet are listed before you confirm. It can be undone.
 
 ## Since Phase 2
 

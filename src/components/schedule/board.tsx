@@ -1264,7 +1264,7 @@ export function ScheduleBoard() {
           open={!!smart}
           onOpenChange={(o) => !o && setSmart(null)}
           title="Smart assign"
-          description={`Fills the empty cells for the ${rows.length} people in view, using their preferences for this week. Fixed days off go in first, then the highest owed points go first. Cells that already have something stay as they are, and you can undo it.`}
+          description={`Fills the empty cells for the ${rows.length} people in view, giving everyone a day off and covering the staffing minimums first, then following their preferences. Fixed days off go in first, then the highest owed points go first. Cells that already have something stay as they are, and you can undo it.`}
           footer={
             <>
               <Button variant="ghost" onClick={() => setSmart(null)}>Cancel</Button>
@@ -1301,6 +1301,20 @@ export function ScheduleBoard() {
                   ))}
                 </div>
               </div>
+              {smart.plan.short.length > 0 && (
+                <div className="rounded-xl bg-warn/10 px-3 py-2 text-[12px] text-warn">
+                  <p className="flex items-center gap-1.5 font-medium"><AlertTriangle size={12} /> {smart.plan.short.reduce((n, x) => n + x.min - x.have, 0)} short of this week&apos;s minimums</p>
+                  <ul className="mt-1 grid max-h-32 gap-0.5 overflow-y-auto">
+                    {smart.plan.short.map((x) => (
+                      <li key={`${x.date}|${x.team_id}|${x.shift_template_id}`}>
+                        {format(parseISO(x.date), "EEE d MMM")} · {rows.some((p) => p.team_id !== x.team_id) ? `${data.teams.find((t) => t.id === x.team_id)?.name ?? "No team"} · ` : ""}{maps.templates.get(x.shift_template_id)?.name}: {x.have} of {x.min}.{" "}
+                        {x.available < x.needed ? `${x.available} available, ${x.needed} needed that day.` : "The cells already filled that day leave no one for it."}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {smart.plan.noDayOff.length > 0 && <p className="flex items-center gap-1.5 rounded-xl bg-warn/10 px-3 py-2 text-[12px] text-warn"><AlertTriangle size={12} className="shrink-0" /> No free day left for a day off: {smart.plan.noDayOff.map((p) => p.display_name).join(", ")}.</p>}
               {smart.plan.stats.offFixed > 0 && <p className="flex items-center gap-1.5 rounded-xl bg-ok/10 px-3 py-2 text-[12px] text-ok"><CalendarCheck2 size={12} /> {smart.plan.stats.offFixed} fixed days off will be placed. Those people get one more day off this week.</p>}
               {customStaffing && <p className="flex items-center gap-1.5 rounded-xl bg-accent/10 px-3 py-2 text-[12px] text-accent"><SlidersHorizontal size={12} /> Using this week&apos;s custom staffing and coverage, not the team defaults.</p>}
               {smart.prefs === 0 && <p className="rounded-xl bg-warn/10 px-3 py-2 text-[12px] text-warn">No one has submitted preferences for this week yet. Smart assign will still fill the gaps using staffing needs.</p>}

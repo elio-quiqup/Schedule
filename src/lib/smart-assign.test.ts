@@ -56,3 +56,82 @@ describe("smart assign with fixed days off", () => {
     expect(r.changes.some((c) => c.key === cellKey("a", "2027-01-03"))).toBe(false);
   });
 });
+
+describe("smart assign keeps the minimums and everyone's day off", () => {
+  // The Chats & Calls week of 28 Dec 2026: 8 people, one on leave on Tuesday.
+  const tpl = (id: string, sort: number) => ({ ...data.templates[0], id, name: id, sort });
+  const names = ["ahmad", "alaa", "aya", "charbel", "maroun", "maya", "amar", "zahraa"];
+  const team = names.map(person);
+  const rule = (shift: string, weekday: number, min: number | null, max: number | null = null) =>
+    ({ id: `${shift}${weekday}`, team_id: T, shift_template_id: shift, weekday, min_people: min, max_people: max });
+  const weekdays = [1, 2, 3, 4, 5];
+  const real = {
+    ...data, people: team, allPeople: team, templates: ["6", "7", "8", "9", "10"].map(tpl),
+    coverage: [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ team_id: T, weekday, max_off: 8 })),
+    staffing: [
+      ...weekdays.flatMap((d) => [rule("6", d, 3), rule("7", d, null, 1), rule("8", d, 2), rule("9", d, null, 1), rule("10", d, 2)]),
+      rule("6", 6, 2), rule("7", 6, 1), rule("8", 6, 2), rule("9", 6, 1), rule("10", 6, 1),
+      rule("6", 0, 2), rule("7", 0, 1), rule("8", 0, 1), rule("9", 0, 1), rule("10", 0, 1),
+    ],
+  } as WorkspaceData;
+  const want = (id: string, p1: string, p2: string, o1: number, o2: number): [string, Preference] =>
+    [id, { ...pref(id, o1), shift_p1: p1, shift_p2: p2, dayoff_p2: o2 }];
+  const prefs = new Map([
+    want("ahmad", "7", "8", 2, 3), want("maroun", "6", "7", 5, 6), want("alaa", "6", "7", 0, 0),
+    want("aya", "7", "8", 0, 6), want("maya", "7", "8", 2, 4), want("amar", "7", "8", 6, 0),
+  ]);
+  const scores = new Map([["alaa", 9.3], ["charbel", 8.3], ["aya", 5.6], ["ahmad", 5.5], ["maya", 3.7], ["maroun", 0.9], ["amar", -0.1]]);
+  const leave = (id: string, date: string): [string, Assignment] => [cellKey(id, date), {
+    workspace_id: WS, person_id: id, date, kind: "leave", shift_template_id: null, segments: null, overtime_segments: null, leave_type_id: "al", location: "onsite", key_id: null, tag_ids: [],
+  }];
+  const plan = (cells: Map<string, Assignment>, d = real, ppl = team) =>
+    smartAssign({ workspaceId: WS, days, people: ppl, cells, prefs, scores, settings: { ...DEFAULT_SETTINGS(WS), dayoff_choice_mode: "p1p2" }, data: d });
+  const on = (r: ReturnType<typeof plan>, shift: string, date: string) => r.changes.filter((c) => c.after.date === date && c.after.shift_template_id === shift).length;
+
+  it("gives everyone one day off, also the person with a leave day", () => {
+    const r = plan(new Map([leave("zahraa", days[1])]));
+    for (const n of names) expect(offDays(r, n), n).toHaveLength(1);
+    expect(r.noDayOff).toEqual([]);
+  });
+
+  it("covers every minimum the head count allows, and lists the one it can't", () => {
+    const r = plan(new Map([leave("zahraa", days[1])]));
+    // 48 people needed over the week; 56 days - 8 days off - 1 leave = 47 available.
+    expect(r.short.reduce((n, x) => n + x.min - x.have, 0)).toBe(1);
+    expect(r.short[0].available).toBe(r.short[0].needed - 1);
+    for (const d of days.slice(0, 5)) expect(on(r, "10", d) + r.short.filter((x) => x.date === d && x.shift_template_id === "10").length, d).toBe(2);
+  });
+
+  it("without the leave, everyone gets a day off and every minimum is met", () => {
+    expect(plan(new Map()).short.reduce((n, x) => n + x.min - x.have, 0)).toBe(0);
+  });
+
+  it("uses the 2nd-choice day off when the 1st would break the minimums", () => {
+    const r = plan(new Map([leave("zahraa", days[1])]));
+    expect(offDays(r, "ahmad")).toEqual([days[2]]); // Tuesday is full with the leave, so Wednesday
+    expect(offDays(r, "maya")).toEqual([days[3]]);
+    expect(offDays(r, "aya")).toEqual([days[6]]); // Sunday has room, so the 1st choice stands
+  });
+
+  it("still follows a pick when every day is equally short", () => {
+    const tight = { ...real, staffing: [0, 1, 2, 3, 4, 5, 6].map((d) => rule("6", d, 20)) } as WorkspaceData;
+    expect(offDays(plan(new Map(), tight), "alaa")).toEqual([days[6]]);
+  });
+
+  it("gives a full week of leave no day off and no warning", () => {
+    const r = plan(new Map(days.map((d) => leave("zahraa", d))));
+    expect(r.changes.some((c) => c.after.person_id === "zahraa")).toBe(false);
+    expect(r.noDayOff).toEqual([]);
+  });
+
+  it("names someone whose week is already full of shifts", () => {
+    const busy = days.map((d): [string, Assignment] => [cellKey("amar", d), { ...leave("amar", d)[1], kind: "shift", shift_template_id: "8", leave_type_id: null }]);
+    expect(plan(new Map(busy)).noDayOff.map((p) => p.id)).toEqual(["amar"]);
+  });
+
+  it("counts only the people being filled when the rest of the team isn't in view", () => {
+    const r = plan(new Map(), real, team.slice(0, 2));
+    expect(r.changes.filter((c) => c.after.kind === "shift")).toHaveLength(12);
+    expect(r.short.length).toBeGreaterThan(0);
+  });
+});
