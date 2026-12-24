@@ -16,6 +16,7 @@ import { AdjustDialog } from "./adjust-dialog";
 import { DayEditor } from "./day-editor";
 import { supabase } from "@/lib/supabase/client";
 import { attendanceChanged, useAttToday } from "@/lib/attendance-data";
+import { okToGo } from "@/lib/availability";
 import { cn } from "@/lib/cn";
 import { can } from "@/lib/types";
 import {
@@ -68,6 +69,7 @@ export function ClockCard({ home = false }: { home?: boolean }) {
 
   async function act(action: Action) {
     setBusy(action);
+    if ((action === "break_start" || action === "meeting_start") && !(await okToGo(action === "break_start" ? "break" : "meeting", me.workspace_id ?? workspace.id))) { setBusy(null); return; }
     const { error } = await supabase().rpc("att_clock", { p_action: action });
     setBusy(null);
     attendanceChanged(); // this card, My week, the team board, other tabs

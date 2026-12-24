@@ -12,7 +12,7 @@ import { format, parseISO } from "date-fns";
 import { toast } from "sonner";
 import { AlertTriangle, Pencil, Send, Trash2 } from "lucide-react";
 import { useApp } from "../app-context";
-import { Button, Dot, Empty, Field, Input, Modal, Sheet, Skeleton, Textarea } from "../ui";
+import { Button, Dot, Empty, Field, Input, Modal, Sheet, Skeleton, Switch, Textarea } from "../ui";
 import { Select, TimeInput } from "../pickers";
 import { cn } from "@/lib/cn";
 import { setCached } from "@/lib/cache";
@@ -368,7 +368,7 @@ function PeopleSection({
 }
 
 // ── Details ──
-type EditDraft = { title: string; details: string; priority: TaskPriority; due: string; est: string };
+type EditDraft = { title: string; details: string; priority: TaskPriority; due: string; est: string; offline: boolean };
 
 function DetailsSection({
   task, now, tz, team, canEdit, onTask,
@@ -388,7 +388,7 @@ function DetailsSection({
       setSaving(true);
       const r = await taskRpc<Task>("task_update", {
         p_id: task.id, p_title: edit.title.trim(), p_details: edit.details.trim() || null,
-        p_priority: edit.priority, p_due_time: edit.due || null, p_est_minutes: est,
+        p_priority: edit.priority, p_due_time: edit.due || null, p_est_minutes: est, p_offline: edit.offline,
       });
       setSaving(false);
       if (!r.ok) { toast.error("Couldn't save the task", { description: r.error }); return; }
@@ -421,6 +421,13 @@ function DetailsSection({
             </Field>
           </div>
           {estBad && <p className="-mt-1 text-[11px] text-bad">The estimate is a whole number of minutes, or leave it empty.</p>}
+          <label className="flex items-center justify-between gap-4 rounded-xl bg-surface-2 px-4 py-3">
+            <span>
+              <span className="block text-[13px] font-medium">Takes them off chats and calls</span>
+              <span className="block text-[12px] text-text-3">Starting it warns them if few teammates would be left. Turn off for work done between chats.</span>
+            </span>
+            <Switch checked={edit.offline} onChange={(v) => setEdit({ ...edit, offline: v })} label="Takes them off chats and calls" />
+          </label>
           <div className="flex justify-end gap-2">
             <Button type="button" size="sm" variant="ghost" disabled={saving} onClick={() => setEdit(null)}>Cancel</Button>
             <Button type="submit" size="sm" variant="primary" loading={saving} disabled={!ready}>Save</Button>
@@ -438,7 +445,7 @@ function DetailsSection({
       aside={canEdit && (
         <Button size="sm" variant="ghost" onClick={() => setEdit({
           title: task.title, details: task.details ?? "", priority: task.priority,
-          due: hhmmIn(task.due_at, tz), est: task.est_minutes ? String(task.est_minutes) : "",
+          due: hhmmIn(task.due_at, tz), est: task.est_minutes ? String(task.est_minutes) : "", offline: task.offline,
         })}>
           <Pencil size={13} aria-hidden /> Edit
         </Button>
@@ -462,6 +469,8 @@ function DetailsSection({
         <dd className={cn("tabular-nums", running && "font-medium text-accent")}>
           {fmtDuration(worked)}{running && <span className="font-normal text-text-3"> · timer running</span>}
         </dd>
+        <dt className="text-text-3">Chats and calls</dt>
+        <dd>{task.offline ? "Off while doing it" : "Stays on"}</dd>
         <dt className="text-text-3">Where it came from</dt>
         <dd>{SOURCE_TEXT[task.source] ?? "Added by hand"}</dd>
       </dl>

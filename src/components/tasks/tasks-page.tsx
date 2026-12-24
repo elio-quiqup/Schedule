@@ -16,7 +16,7 @@ import {
   CalendarDays, ChevronLeft, ChevronRight, ClipboardList, Copy, History, LayoutGrid, List, MoreHorizontal, Plus, Search, User, Users,
 } from "lucide-react";
 import { useApp } from "../app-context";
-import { Button, Empty, Field, Input, Modal, Segmented, Sheet, Skeleton, Textarea } from "../ui";
+import { Button, Empty, Field, Input, Modal, Segmented, Sheet, Skeleton, Switch, Textarea } from "../ui";
 import { DatePicker, Select, TimeInput } from "../pickers";
 import { cn } from "@/lib/cn";
 import { can, type Person, type Team } from "@/lib/types";
@@ -344,7 +344,7 @@ function OneOffSheet({ onClose, date, team, people, teams, shownDate }: {
 }) {
   const { workspace } = useApp();
   const [d, setD] = useState({
-    title: "", details: "", date, team, assignee: "", priority: "normal" as TaskPriority, due: "", est: "", steps: "",
+    title: "", details: "", date, team, assignee: "", priority: "normal" as TaskPriority, due: "", est: "", steps: "", offline: true,
   });
   const [saving, setSaving] = useState(false);
   const set = (patch: Partial<typeof d>) => setD((cur) => ({ ...cur, ...patch }));
@@ -361,7 +361,7 @@ function OneOffSheet({ onClose, date, team, people, teams, shownDate }: {
     const r = await taskRpc<string>("task_create", {
       p_ws: workspace.id, p_team: d.team || null, p_date: d.date, p_title: d.title.trim(), p_details: d.details.trim() || null,
       p_assignee: d.assignee || null, p_priority: d.priority, p_due_time: d.due || null, p_est_minutes: est,
-      p_checklist: d.steps.split("\n").map((s) => s.trim()).filter(Boolean), p_assistants: [],
+      p_checklist: d.steps.split("\n").map((s) => s.trim()).filter(Boolean), p_assistants: [], p_offline: d.offline,
     });
     setSaving(false);
     if (!r.ok) { toast.error("Couldn't add the task", { description: r.error }); return; }
@@ -416,6 +416,13 @@ function OneOffSheet({ onClose, date, team, people, teams, shownDate }: {
         <Field label="Steps" hint="Optional. One step per line; they become a checklist on the task.">
           <Textarea value={d.steps} onChange={(e) => set({ steps: e.target.value })} rows={4} placeholder={"Check the returns sheet\nCall each customer\nLog the outcome"} />
         </Field>
+        <label className="flex items-center justify-between gap-4 rounded-xl bg-surface-2 px-4 py-3">
+          <span>
+            <span className="block text-[13px] font-medium">Takes them off chats and calls</span>
+            <span className="block text-[12px] text-text-3">Starting it warns them if few teammates would be left. Turn off for work done between chats.</span>
+          </span>
+          <Switch checked={d.offline} onChange={(v) => set({ offline: v })} label="Takes them off chats and calls" />
+        </label>
         <button type="submit" hidden />
       </form>
     </Sheet>

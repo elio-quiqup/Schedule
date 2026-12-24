@@ -13,6 +13,7 @@ import { Button, Field, Sheet, Textarea } from "../ui";
 import { TimeInput } from "../pickers";
 import { supabase } from "@/lib/supabase/client";
 import { attendanceChanged } from "@/lib/attendance-data";
+import { leftText } from "@/lib/tasks";
 import { cn } from "@/lib/cn";
 import {
   fmtClock, fmtMins, hhmmIn, isMeeting, segList, zonedIso,
@@ -220,15 +221,17 @@ export function DayHistory({ dayId, tz }: { dayId: string; tz: string }) {
     if (bs(b) !== bs(a)) out.push(`Breaks/meetings ${bs(b)} → ${bs(a)}`);
     return out.join(" · ") || "No change";
   };
+  // Set when few teammates were left at that moment (Settings → Attendance rules).
+  const left = (e: Ev) => (typeof e.detail?.left === "number" ? ` with ${leftText(e.detail.left)}` : "");
   const label = (e: Ev) => {
     const by = who(e);
     switch (e.action) {
       case "clock_in": return "Checked in";
       case "clock_out": return "Checked out";
       case "clock_out_undone": return "Undid check-out";
-      case "break_start": return "Started a break";
+      case "break_start": return `Started a break${left(e)}`;
       case "break_end": return (e.detail as { auto?: boolean } | null)?.auto ? "Break ended at check-out" : "Ended the break";
-      case "meeting_start": return "Started a meeting";
+      case "meeting_start": return `Started a meeting${left(e)}`;
       case "meeting_end": return (e.detail as { auto?: boolean } | null)?.auto ? "Meeting ended at check-out" : "Ended the meeting";
       case "correction_requested": return "Asked for a correction";
       case "correction_approved": return `Correction approved${by ? ` by ${by}` : ""}`;

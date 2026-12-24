@@ -57,17 +57,17 @@ function repeatSummary(weekdays: number[], names: string[], from: string | null,
 
 type Draft = {
   id: string | null; archived: boolean; team_id: string; title: string; instructions: string; priority: TaskPriority;
-  due_time: string; est: string; checklist: string[]; skill_ids: string[];
+  due_time: string; est: string; checklist: string[]; skill_ids: string[]; offline: boolean;
   weekdays: number[]; who: "people" | "open"; person_ids: string[]; from: string; until: string;
 };
 const blank = (team_id: string): Draft => ({
   id: null, archived: false, team_id, title: "", instructions: "", priority: "normal", due_time: "", est: "", checklist: [],
-  skill_ids: [], weekdays: [], who: "people", person_ids: [], from: "", until: "",
+  skill_ids: [], offline: true, weekdays: [], who: "people", person_ids: [], from: "", until: "",
 });
 const draftOf = (t: TaskTemplate): Draft => ({
   id: t.id, archived: t.archived, team_id: t.team_id, title: t.title, instructions: t.instructions ?? "", priority: t.priority,
   due_time: t.due_time ? t.due_time.slice(0, 5) : "", est: t.est_minutes ? String(t.est_minutes) : "", checklist: [...t.checklist],
-  skill_ids: [...t.skill_ids], weekdays: [...t.repeat_weekdays], who: t.repeat_weekdays.length && !t.repeat_person_ids.length ? "open" : "people",
+  skill_ids: [...t.skill_ids], offline: t.offline, weekdays: [...t.repeat_weekdays], who: t.repeat_weekdays.length && !t.repeat_person_ids.length ? "open" : "people",
   person_ids: [...t.repeat_person_ids], from: t.repeat_from ?? "", until: t.repeat_until ?? "",
 });
 
@@ -180,6 +180,7 @@ function TemplatesCard({ ws, teams, people, skills, ready }: { ws: string; teams
       // The database refuses people who are no longer active here, so they are dropped.
       p_repeat_person_ids: repeats && edit.who === "people" ? edit.person_ids.filter((id) => peopleById.has(id)) : [],
       p_repeat_from: repeats ? edit.from || null : null, p_repeat_until: repeats ? edit.until || null : null,
+      p_offline: edit.offline,
     });
     setSaving(false);
     if (!r.ok) { toast.error("Couldn't save the template", { description: r.error }); return; }
@@ -328,6 +329,14 @@ function Editor({ d, set, teams, people, skills, onSubmit }: {
           <Input type="number" min={1} step={5} inputMode="numeric" placeholder="None" value={d.est} onChange={(e) => patch({ est: e.target.value })} />
         </Field>
       </div>
+
+      <label className="flex items-center justify-between gap-4 rounded-xl bg-surface-2 px-4 py-3">
+        <span>
+          <span className="block text-[13px] font-medium">Takes them off chats and calls</span>
+          <span className="block text-[12px] text-text-3">Starting it warns them if few teammates would be left. Turn off for work done between chats.</span>
+        </span>
+        <Switch checked={d.offline} onChange={(v) => patch({ offline: v })} label="Takes them off chats and calls" />
+      </label>
 
       <Group label="Steps" hint="Each task gets its own copy to tick off.">
         {d.checklist.length > 0 && (

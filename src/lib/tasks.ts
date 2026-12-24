@@ -13,6 +13,8 @@ export type Task = {
   /** null = an open task anyone in the task's team can take. */
   assignee_id: string | null; status: TaskStatus; priority: TaskPriority; due_at: string | null; est_minutes: number | null;
   blocked_reason: string | null; pause_cause: PauseCause | null; checklist: ChecklistItem[]; skill_ids: string[];
+  /** Takes the person off chats and calls, so starting it can warn when few teammates are left. */
+  offline: boolean;
   source: "quick" | "recurring" | "copy" | "one_off";
   status_since: string; started_at: string | null; completed_at: string | null; completed_by: string | null;
   created_by: string | null; created_at: string; updated_at: string;
@@ -27,7 +29,7 @@ export type TaskTemplate = {
   due_time: string | null; est_minutes: number | null; checklist: string[]; skill_ids: string[];
   /** 0 = Sunday … 6 = Saturday. Empty = does not repeat. */
   repeat_weekdays: number[]; repeat_person_ids: string[]; repeat_from: string | null; repeat_until: string | null;
-  sort: number; archived: boolean;
+  sort: number; archived: boolean; offline: boolean;
 };
 export type TaskSkill = { id: string; workspace_id: string; name: string; color: string; sort: number; archived: boolean };
 /** working: true/false from the published schedule, null when nothing is published for that day. */
@@ -257,6 +259,8 @@ export function currentTaskFor(p: TaskPresence | undefined, personId: string): T
 }
 
 // ── History ──
+/** "2 teammates left on chats and calls": how the history says someone went despite the warning. */
+export const leftText = (n: number) => `${n === 0 ? "nobody" : n === 1 ? "1 teammate" : `${n} teammates`} left on chats and calls`;
 const str = (v: unknown): string | null => (typeof v === "string" && v ? v : null);
 
 /** One line of a task's history. name turns a person id (or null) into a display name. */
@@ -286,7 +290,7 @@ export function describeEvent(e: TaskEvent, name: (id: string | null) => string)
     }
     case "assistants_changed": return `${who} changed who is assisting`;
     case "claimed": return `${who} took this task`;
-    case "started": return `${who} started`;
+    case "started": return `${who} started${typeof d.left === "number" ? ` with ${leftText(d.left)}` : ""}`;
     case "paused": {
       const cause = str(d.cause) as PauseCause | null;
       if (!cause || cause === "manual") return `${who} paused`;

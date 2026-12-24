@@ -15,7 +15,7 @@ const task = (over: Partial<Task> = {}): Task => ({
   assignee_id: "ahmad", status: "todo", priority: "normal", due_at: null, est_minutes: null, blocked_reason: null,
   pause_cause: null, checklist: [], skill_ids: [], source: "quick", status_since: iso(5), started_at: null,
   completed_at: null, completed_by: null, created_by: "elio", created_at: iso(60), updated_at: iso(5),
-  assistants: [], worked_seconds: 0, session_started_at: null, comments: 0, checklist_done: 0, checklist_total: 0, ...over,
+  assistants: [], worked_seconds: 0, session_started_at: null, comments: 0, checklist_done: 0, checklist_total: 0, offline: true, ...over,
 });
 const manager: Actor = { id: "elio", manage: true, teamId: null };
 const assignee: Actor = { id: "ahmad", manage: false, teamId: CS };
@@ -278,7 +278,7 @@ describe("recursOn", () => {
   const tpl = (over: Partial<TaskTemplate> = {}): TaskTemplate => ({
     id: "tpl", workspace_id: "ws", team_id: CS, title: "Morning check", instructions: null, priority: "normal", due_time: null,
     est_minutes: null, checklist: [], skill_ids: [], repeat_weekdays: [1, 3], repeat_person_ids: [], repeat_from: null,
-    repeat_until: null, sort: 0, archived: false, ...over,
+    repeat_until: null, sort: 0, archived: false, offline: true, ...over,
   });
   it("follows the weekdays (0 = Sunday)", () => {
     expect(recursOn(tpl(), "2026-12-14")).toBe(true);  // Monday

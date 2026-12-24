@@ -57,6 +57,7 @@ import { useApp } from "../app-context";
 import { Button, Modal, Textarea } from "../ui";
 import { cn } from "@/lib/cn";
 import { fmtClock } from "@/lib/attendance";
+import { okToGo } from "@/lib/availability";
 import { taskRpc } from "@/lib/tasks-data";
 import {
   PAUSE_CAUSE_LABEL, PRIORITY_LABEL, PRIORITY_TONE, STATUS_LABEL, STATUS_TONE, allowedActions, fmtDuration, isOverdue, workedSeconds,
@@ -228,6 +229,7 @@ export function TaskActions({
     if (busy) return;
     if (a === "block") { setBlocking(true); return; }
     setBusy(a);
+    if (a === "start" && task.assignee_id === me.id && !(await okToGo("task", task.workspace_id, task))) { setBusy(null); return; }
     const r = await taskRpc<Task>("task_action", { p_id: task.id, p_action: a, p_reason: null });
     setBusy(null);
     if (!r.ok) { toast.error(FAILED[a], { description: r.error }); return; }

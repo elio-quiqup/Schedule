@@ -9,6 +9,7 @@ import { useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { okToGo } from "@/lib/availability";
 import { taskRpc } from "@/lib/tasks-data";
 import {
   BOARD_STATUSES, STATUS_LABEL, STATUS_TONE, canDrop, groupByStatus, sortTasks,
@@ -65,6 +66,10 @@ export function TaskBoard({
     if (!action || moving.has(task.id)) return;
     if (action === "block") { setBlocking(task); return; }
     setMoving((s) => new Set(s).add(task.id));
+    if (action === "start" && task.assignee_id === actor.id && !(await okToGo("task", task.workspace_id, task))) {
+      setMoving((s) => { const n = new Set(s); n.delete(task.id); return n; });
+      return;
+    }
     const r = await taskRpc<Task>("task_action", { p_id: task.id, p_action: action, p_reason: null });
     setMoving((s) => { const n = new Set(s); n.delete(task.id); return n; });
     if (!r.ok) { toast.error(`Couldn't move “${task.title}” to ${STATUS_LABEL[to]}`, { description: r.error }); return; }

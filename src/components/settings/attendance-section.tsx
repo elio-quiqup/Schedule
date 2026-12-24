@@ -6,6 +6,7 @@ import { useApp } from "../app-context";
 import { Button, Card, Field, Input, Switch } from "../ui";
 import { supabase } from "@/lib/supabase/client";
 import { invalidate } from "@/lib/cache";
+import { useWorkspaceData, wsKey } from "@/lib/use-workspace-data";
 import { DEFAULT_ATT_SETTINGS, fmtMins, type AttSettings } from "@/lib/attendance";
 
 export function AttendanceSection() {
@@ -69,6 +70,60 @@ export function AttendanceSection() {
         </div>
       </Card>
       <div><Button variant="primary" loading={saving} onClick={save}>Save attendance rules</Button></div>
+      <LeftWarningCard />
     </div>
+  );
+}
+
+/** Per team: warn before a break, a meeting or a task when few teammates would be left. */
+function LeftWarningCard() {
+  const { workspace } = useApp();
+  const { data } = useWorkspaceData(workspace.id);
+  const [edits, setEdits] = useState<Record<string, number | null>>({});
+  const [saving, setSaving] = useState(false);
+  if (!data) return null;
+  const teams = data.teams.filter((t) => !t.archived);
+  const saved = (id: string) => data.teamRules.find((r) => r.team_id === id)?.warn_left ?? null;
+  const value = (id: string) => (id in edits ? edits[id] : saved(id));
+  const dirty = teams.filter((t) => value(t.id) !== saved(t.id));
+
+  async function save() {
+    setSaving(true);
+    // Only this column: the team's fixed day off rules stay as they are.
+    const { error } = await supabase().from("team_rules").upsert(dirty.map((t) => ({ team_id: t.id, warn_left: value(t.id) })));
+    setSaving(false);
+    if (error) { toast.error("Couldn't save", { description: error.message }); return; }
+    invalidate(wsKey(workspace.id), { broadcast: true });
+    toast.success("Warnings saved");
+  }
+
+  return (
+    <Card title="Before a break or a task" description="Warns an agent who is about to go off chats and calls when few teammates would be left. They can wait, or go anyway; going anyway shows in the history.">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
+        {teams.map((t) => {
+          const v = value(t.id);
+          return (
+            <div key={t.id} className="flex min-h-[58px] flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-line px-4 py-2">
+              <span className="flex w-32 items-center gap-2 text-[13px] font-medium"><span className="size-2 rounded-full" style={{ background: t.color }} />{t.name}</span>
+              {v === null ? <span className="flex-1 text-[12px] text-text-3">No warning</span> : (
+                <span className="flex flex-1 flex-wrap items-center gap-2 text-[13px] text-text-2">
+                  Warn when
+                  <span className="w-16">
+                    <Input type="number" min={0} max={50} value={v} aria-label={`Teammates left in ${t.name}`}
+                      onChange={(e) => setEdits({ ...edits, [t.id]: Math.min(50, Math.max(0, Math.floor(Number(e.target.value)) || 0)) })} />
+                  </span>
+                  {v === 0 ? "would be left (nobody)" : "or fewer would be left"}
+                </span>
+              )}
+              <Switch checked={v !== null} onChange={(on) => setEdits({ ...edits, [t.id]: on ? saved(t.id) ?? 2 : null })} label={`Warn in ${t.name}`} />
+            </div>
+          );
+        })}
+        <p className="text-[12px] text-text-3">
+          Left means checked in, not on a break, in a meeting or on a task that takes them offline. If Maqsam or Freshchat shows someone away or offline everywhere, they don&rsquo;t count either.
+        </p>
+        <div><Button variant="primary" loading={saving} disabled={dirty.length === 0} onClick={save}>Save warnings</Button></div>
+      </div>
+    </Card>
   );
 }

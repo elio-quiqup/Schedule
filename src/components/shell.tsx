@@ -9,6 +9,7 @@ import {
 import { AppContext } from "./app-context";
 import { Logo, LogoMark } from "./logo";
 import { TopBar } from "./topbar";
+import { AvailabilityAsk } from "./availability-ask";
 import { cn } from "@/lib/cn";
 import { can, type Me, type Workspace } from "@/lib/types";
 
@@ -219,6 +220,7 @@ export function Shell({ me, workspaces, children }: { me: Me; workspaces: Worksp
           </main>
         </div>
       </div>
+      <AvailabilityAsk />
     </AppContext.Provider>
   );
 }
