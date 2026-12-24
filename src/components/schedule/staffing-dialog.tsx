@@ -18,6 +18,7 @@ import { allowedTemplates } from "@/lib/preferences";
 import { defaultCoverage, defaultStaffing, type MinMax, type WeekOverrides } from "@/lib/week-staffing";
 import { weekLoad } from "@/lib/week-load";
 import { LoadRows, LoadWarnings } from "../staffing-load";
+import { HourRows } from "../hour-rows";
 import { alpha, cellKey } from "./logic";
 
 const WD_OF_INDEX = (i: number) => (i + 1) % 7; // board columns are Mon..Sun; weekday 0 = Sunday
@@ -238,6 +239,11 @@ export function StaffingDialog({
                 );
               })}
             </tr>
+            <HourRows
+              team={team}
+              limit={data.teamRules.find((r) => r.team_id === team)?.warn_left}
+              days={days.map((d, i) => ({ weekday: WD_OF_INDEX(i), date: d, shifts: tpls.map((t) => ({ template: t, people: getS(t.id, WD_OF_INDEX(i)).min ?? 0 })) }))}
+            />
           </tbody>
         </table>
       </div>

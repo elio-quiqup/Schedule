@@ -17,6 +17,7 @@ import { DEFAULT_SETTINGS, type PrefSettings } from "@/lib/preferences";
 import { defaultCoverage, defaultStaffing } from "@/lib/week-staffing";
 import { weekLoad } from "@/lib/week-load";
 import { LoadRows, LoadWarnings } from "../staffing-load";
+import { HourRows } from "../hour-rows";
 import { FixedOffSettingsCard } from "./fixed-off-settings";
 
 type P = { data: WorkspaceData; reload: () => void };
@@ -568,6 +569,11 @@ export function StaffingSection({ data, reload }: P) {
                   })}
                 </tr>
               ))}
+              <HourRows
+                team={team} lead={1}
+                limit={data.teamRules.find((r) => r.team_id === team)?.warn_left}
+                days={weekdays.map((wd) => ({ weekday: wd, shifts: tpls.map((t) => ({ template: t, people: defaultStaffing(data, team, t.id, wd).min ?? 0 })) }))}
+              />
             </tbody>
           </table>
         </div>
