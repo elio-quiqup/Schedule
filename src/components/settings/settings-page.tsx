@@ -7,14 +7,18 @@ import { useWorkspaceData } from "@/lib/use-workspace-data";
 import { can } from "@/lib/types";
 import { cn } from "@/lib/cn";
 import {
-  OrganizationSection, TeamsSection, RolesSection, ShiftsSection, TagsSection, KeysSection, LeaveSection, StaffingSection, PreferencesSection,
+  TeamsSection, ShiftsSection, TagsSection, KeysSection, LeaveSection, StaffingSection, PreferencesSection,
 } from "./sections";
+import { OrganizationSection } from "./organization-section";
+import { RolesSection } from "./roles-section";
+import { UsersSection } from "./users-section";
 import { AttendanceSection } from "./attendance-section";
 import { IntegrationsSection } from "./integrations-section";
 
 const TABS = [
   { group: "Structure", items: [
     { id: "organization", label: "Organization", perm: "org.manage" },
+    { id: "users", label: "Users", perm: "people.manage" },
     { id: "teams", label: "Teams", perm: "settings.manage" },
     { id: "roles", label: "Roles and positions", perm: "org.manage" },
   ] },
@@ -36,7 +40,9 @@ export function SettingsPage() {
   const router = useRouter();
   const { data, reload } = useWorkspaceData(workspace.id);
   const allowed = TABS.flatMap((g) => g.items).filter((t) => can(me, t.perm));
-  const [tab, setTab] = useState(params.get("tab") ?? allowed[0]?.id ?? "shifts");
+  const [picked, setTab] = useState(params.get("tab"));
+  // A page they may not open (an old link, a lower role) falls back to their first one.
+  const tab = allowed.find((t) => t.id === picked)?.id ?? allowed[0]?.id;
   useEffect(() => { const t = params.get("tab"); if (t) setTab(t); }, [params]);
 
   if (!allowed.length) {
@@ -83,6 +89,7 @@ export function SettingsPage() {
         ) : (
           <>
             {tab === "organization" && <OrganizationSection data={data} reload={reload} />}
+            {tab === "users" && <UsersSection data={data} reload={reload} />}
             {tab === "teams" && <TeamsSection data={data} reload={reload} />}
             {tab === "roles" && <RolesSection data={data} reload={reload} />}
             {tab === "shifts" && <ShiftsSection data={data} reload={reload} />}

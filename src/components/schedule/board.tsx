@@ -1183,7 +1183,7 @@ export function ScheduleBoard() {
                     </CM.Sub>
                     <CM.Item className="menu-item" onSelect={() => fillEmptyOff(keys)}><CalendarOff size={14} /> Mark empty days off</CM.Item>
                     <CM.Item className="menu-item" onSelect={() => setRecurring({ person: p.id })}><Repeat size={14} /> Make a recurring shift…</CM.Item>
-                    {can(me, "people.manage") && <CM.Item className="menu-item" onSelect={() => router.push(`/people?edit=${p.id}`)}><Pencil size={14} /> Edit person</CM.Item>}
+                    {can(me, "people.manage") && <CM.Item className="menu-item" onSelect={() => router.push(`/settings?tab=users&edit=${p.id}`)}><Pencil size={14} /> Edit person</CM.Item>}
                     <div className="menu-sep" />
                     <CM.Item className="menu-item text-bad" onSelect={() => apply(keys.map((k) => ({ key: k, after: null })))}><Eraser size={14} /> Clear week</CM.Item>
                   </>

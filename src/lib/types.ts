@@ -48,20 +48,36 @@ export const can = (me: Me | null, perm: string) => !!me && (me.permissions.incl
  *  they have, and managing the organization covers everything except the Owner's full access. */
 export const canGrant = (me: Me | null, perms: string[] = []) => perms.every((p) => can(me, p) || (p !== "*" && can(me, "org.manage")));
 
-export const PERMISSIONS: { key: string; label: string; hint: string }[] = [
-  { key: "org.manage", label: "Manage organization", hint: "Workspaces, positions and roles" },
-  { key: "settings.manage", label: "Manage settings", hint: "Shifts, tags, keys, staffing, preference rules" },
-  { key: "people.manage", label: "Manage people", hint: "Add people, change team, role or position" },
-  { key: "schedule.edit", label: "Edit schedule", hint: "Change draft cells" },
-  { key: "schedule.publish", label: "Publish schedule", hint: "Make a week visible to agents" },
-  { key: "schedule.counts", label: "See shift counts", hint: "Shift counts table and per-team “on shift” totals" },
-  { key: "announcements.send", label: "Send announcements", hint: "Announcements to teams; with “Publish schedule”, also overtime and half-day requests" },
-  { key: "swaps.approve", label: "Approve swaps", hint: "Approve or reject shift swaps agents agreed between them" },
-  { key: "notes.private", label: "Private notes", hint: "Read and write planner-only notes" },
-  { key: "keys.manage", label: "Manage keys", hint: "Assign keys to anyone" },
-  { key: "leave.approve", label: "Approve leave", hint: "Approve or reject requests" },
-  { key: "attendance.manage", label: "Manage attendance", hint: "See the team, edit days, approve corrections" },
-  { key: "attendance.exempt", label: "Attendance optional", hint: "Doesn't have to check in; never flagged late or no-show" },
-  { key: "attendance.self_edit", label: "Fix own attendance", hint: "Changes their own times without approval" },
-  { key: "tasks.manage", label: "Manage tasks", hint: "Templates, assigning, reassigning" },
+/** Any of these opens Settings; each page inside asks for its own. */
+export const SETTINGS_PERMS = ["org.manage", "settings.manage", "people.manage"];
+
+/** The one role with full access. It is only handed over (transfer_ownership), never picked from a list. */
+export const isOwner = (r: Pick<Role, "permissions"> | null | undefined) => !!r?.permissions.includes("*");
+
+/** Looks after a workspace: manages its people, without managing the whole organization. */
+export const isWorkspaceManager = (r: Pick<Role, "permissions"> | null | undefined) =>
+  !!r && !isOwner(r) && r.permissions.includes("people.manage") && !r.permissions.includes("org.manage");
+
+/** May they change this person's profile? The database decides; here it only hides what it would refuse. */
+export const canEditPerson = (me: Me | null, p: Pick<Person, "workspace_id">) =>
+  can(me, "people.manage") && (can(me, "org.manage") || (!!me?.workspace_id && p.workspace_id === me.workspace_id));
+
+export type PermissionGroup = "Schedule" | "Attendance" | "Tasks and announcements" | "Administration";
+export const PERMISSION_GROUPS: PermissionGroup[] = ["Schedule", "Attendance", "Tasks and announcements", "Administration"];
+export const PERMISSIONS: { key: string; group: PermissionGroup; label: string; hint: string }[] = [
+  { key: "schedule.edit", group: "Schedule", label: "Edit schedule", hint: "Change draft cells" },
+  { key: "schedule.publish", group: "Schedule", label: "Publish schedule", hint: "Make a week visible to agents" },
+  { key: "schedule.counts", group: "Schedule", label: "See shift counts", hint: "Shift counts table and per-team “on shift” totals" },
+  { key: "swaps.approve", group: "Schedule", label: "Approve swaps", hint: "Approve or reject shift swaps agents agreed between them" },
+  { key: "leave.approve", group: "Schedule", label: "Approve leave", hint: "Approve or reject requests" },
+  { key: "notes.private", group: "Schedule", label: "Private notes", hint: "Read and write planner-only notes" },
+  { key: "keys.manage", group: "Schedule", label: "Manage keys", hint: "Assign keys to anyone" },
+  { key: "attendance.manage", group: "Attendance", label: "Manage attendance", hint: "See the team, edit days, approve corrections" },
+  { key: "attendance.self_edit", group: "Attendance", label: "Fix own attendance", hint: "Changes their own times without approval" },
+  { key: "attendance.exempt", group: "Attendance", label: "Attendance optional", hint: "Doesn't have to check in; never flagged late or no-show" },
+  { key: "tasks.manage", group: "Tasks and announcements", label: "Manage tasks", hint: "Templates, assigning, reassigning" },
+  { key: "announcements.send", group: "Tasks and announcements", label: "Send announcements", hint: "Announcements to teams; with “Publish schedule”, also overtime and half-day requests" },
+  { key: "people.manage", group: "Administration", label: "Manage people", hint: "Add people, change team, role or position, in their own workspace" },
+  { key: "settings.manage", group: "Administration", label: "Manage settings", hint: "Shifts, tags, keys, staffing, preference rules" },
+  { key: "org.manage", group: "Administration", label: "Manage organization", hint: "Workspaces, positions, roles, and people in every workspace" },
 ];

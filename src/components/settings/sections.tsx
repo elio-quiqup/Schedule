@@ -2,13 +2,12 @@
 import { useEffect, useRef, useState } from "react";
 import * as CM from "@radix-ui/react-context-menu";
 import { toast } from "sonner";
-import { Archive, ArchiveRestore, Plus, Pencil, KeyRound, Trash2, Lock, Check, Info } from "lucide-react";
+import { Archive, ArchiveRestore, Plus, Pencil, KeyRound, Trash2, Check, Info } from "lucide-react";
 import { KeyIcon } from "../key-icon";
 import { useApp } from "../app-context";
 import { Button, Card, ColorPicker, Field, Input, Segmented, Sheet, Switch } from "../ui";
 import { supabase } from "@/lib/supabase/client";
-import type { WorkspaceData } from "@/lib/use-workspace-data";
-import { PERMISSIONS, type Segment, type ShiftTemplate } from "@/lib/types";
+import { type Segment, type ShiftTemplate } from "@/lib/types";
 import { fmtSeg, hours, segMinutes } from "@/lib/time";
 import { alpha } from "../schedule/logic";
 import { cn } from "@/lib/cn";
@@ -19,43 +18,7 @@ import { weekLoad } from "@/lib/week-load";
 import { LoadRows, LoadWarnings } from "../staffing-load";
 import { HourRows } from "../hour-rows";
 import { FixedOffSettingsCard } from "./fixed-off-settings";
-
-type P = { data: WorkspaceData; reload: () => void };
-
-async function update(table: string, id: string, patch: Record<string, unknown>, quiet = true) {
-  const { error } = await supabase().from(table).update(patch).eq("id", id);
-  if (error) { toast.error("Couldn't save", { description: error.message }); return false; }
-  if (!quiet) toast.success("Saved");
-  return true;
-}
-async function insert(table: string, row: Record<string, unknown>) {
-  const { data, error } = await supabase().from(table).insert(row).select().single();
-  if (error) { toast.error("Couldn't add", { description: error.message }); return null; }
-  return data;
-}
-
-/** Text input that saves when you leave it, with a quiet tick on success. */
-function InlineText({ value, onSave, placeholder, className }: { value: string; onSave: (v: string) => Promise<boolean>; placeholder?: string; className?: string }) {
-  const [v, setV] = useState(value);
-  const [ok, setOk] = useState(false);
-  useEffect(() => setV(value), [value]);
-  return (
-    <span className={cn("relative block", className)}>
-      <input
-        value={v}
-        placeholder={placeholder}
-        onChange={(e) => setV(e.target.value)}
-        onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); if (e.key === "Escape") { setV(value); (e.target as HTMLInputElement).blur(); } }}
-        onBlur={async () => {
-          if (v === value) return;
-          if (await onSave(v)) { setOk(true); setTimeout(() => setOk(false), 1100); } else setV(value);
-        }}
-        className="h-9 w-full rounded-lg border border-transparent bg-transparent px-2 text-[13px] outline-none transition-colors placeholder:text-text-3 hover:border-line focus:border-accent/60 focus:bg-surface-2"
-      />
-      {ok && <Check size={13} className="anim-pop absolute right-2 top-2.5 text-ok" data-state="open" />}
-    </span>
-  );
-}
+import { InlineText, insert, update, type P } from "./common";
 
 function RowMenu({ children, archived, onArchive, onEdit, label }: { children: React.ReactNode; archived?: boolean; onArchive?: () => void; onEdit?: () => void; label: string }) {
   return (
@@ -120,54 +83,6 @@ function SimpleList({
   );
 }
 
-// ───────────────── Organization ─────────────────
-export function OrganizationSection({ data, reload }: P) {
-  const { me, workspaces } = useApp();
-  const [org, setOrg] = useState<{ id: string; name: string; allowed_email_domains: string[]; is_test: boolean; sign_in_open: boolean } | null>(null);
-  useEffect(() => { supabase().from("organizations").select("*").single().then(({ data: o }: { data: typeof org }) => setOrg(o)); }, []);
-  return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
-      <Card title="Organization" description="The company. Workspaces, roles and leave types belong to it.">
-        {org && (
-          <div className="grid gap-4 lg:grid-cols-2">
-            <Field label="Name"><InlineText value={org.name} onSave={(v) => update("organizations", org.id, { name: v.trim() }, false)} /></Field>
-            <Field label="Who can sign in" hint="Email domains, separated by commas. Google sign-in from any other domain is refused.">
-              <InlineText value={org.allowed_email_domains.join(", ")} onSave={(v) => update("organizations", org.id, { allowed_email_domains: v.split(",").map((x) => x.trim().toLowerCase()).filter(Boolean) }, false)} />
-            </Field>
-            <label className="flex items-start justify-between gap-4">
-              <span>
-                <span className="block text-[13px] font-medium">Let new people sign in</span>
-                <span className="mt-0.5 block text-[12px] text-text-3">Off: only people who have already signed in can get in, even if someone&apos;s email is on their profile.</span>
-              </span>
-              <Switch label="Let new people sign in" checked={org.sign_in_open} onChange={async (v) => {
-                // Show what was really saved: a blocked change updates nothing and gives no error of its own.
-                const { data: saved, error } = await supabase().from("organizations").update({ sign_in_open: v }).eq("id", org.id).select("sign_in_open").maybeSingle();
-                if (error || !saved) { toast.error("Couldn't save", { description: error?.message ?? "You can't change this setting." }); return; }
-                setOrg({ ...org, sign_in_open: saved.sign_in_open });
-              }} />
-            </label>
-            {org.is_test && <p className="rounded-lg bg-warn/10 px-3 py-2 text-[12px] text-warn">This is a test organization. The real one is set up separately.</p>}
-          </div>
-        )}
-      </Card>
-      <Card title="Workspaces" description="A site or office. Each keeps its own timezone, shifts, keys and rules.">
-        <div className="divide-y divide-line rounded-xl border border-line">
-          {workspaces.map((w) => (
-            <div key={w.id} className="flex items-center gap-2 px-3 py-1.5">
-              <InlineText value={w.name} onSave={(v) => update("workspaces", w.id, { name: v.trim() })} className="w-56" />
-              <InlineText value={w.timezone} onSave={(v) => update("workspaces", w.id, { timezone: v.trim() })} className="w-56 text-text-2" />
-              <span className="ml-auto text-[11px] text-text-3">{data.people.filter((p) => p.workspace_id === w.id).length} people</span>
-            </div>
-          ))}
-        </div>
-        <Button size="sm" className="mt-3" onClick={async () => { const r = await insert("workspaces", { org_id: me.org_id, name: "New workspace", timezone: "Asia/Dubai", sort: workspaces.length }); if (r) { toast.success("Workspace added", { description: "Reload the page to switch to it." }); reload(); } }}>
-          <Plus size={14} /> Add workspace
-        </Button>
-      </Card>
-    </div>
-  );
-}
-
 // ───────────────── Teams ─────────────────
 export function TeamsSection({ data, reload }: P) {
   const { workspace } = useApp();
@@ -175,64 +90,6 @@ export function TeamsSection({ data, reload }: P) {
     <Card title="Teams" description="Groups inside this workspace. Each team has its own shifts, staffing and coverage.">
       <SimpleList table="teams" rows={data.teams} reload={reload} scope={{ workspace_id: workspace.id }} addLabel="Add team" empty="No teams yet." />
     </Card>
-  );
-}
-
-// ───────────────── Roles & positions ─────────────────
-export function RolesSection({ data, reload }: P) {
-  const { me } = useApp();
-  return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
-      <Card title="Roles" description="What someone is allowed to do. Tick the permissions for each role.">
-        <div className="grid gap-3">
-          {data.roles.map((r) => (
-            <div key={r.id} className="rounded-xl border border-line p-3">
-              <div className="flex items-center gap-2">
-                <InlineText value={r.name} onSave={async (v) => { const ok = await update("roles", r.id, { name: v.trim() }); if (ok) reload(); return ok; }} className="w-56 font-medium" />
-                <span className="text-[11px] text-text-3">{data.people.filter((p) => p.role_id === r.id).length} people</span>
-                {r.is_system && <span className="ml-auto flex items-center gap-1 text-[11px] text-text-3"><Lock size={11} /> Full access, can&apos;t be changed</span>}
-              </div>
-              {!r.is_system && (
-                <div className="mt-2 grid grid-cols-2 gap-1.5 lg:grid-cols-3">
-                  {PERMISSIONS.map((p) => {
-                    const on = r.permissions.includes(p.key);
-                    return (
-                      <button
-                        key={p.key}
-                        onClick={async () => { if (await update("roles", r.id, { permissions: on ? r.permissions.filter((x) => x !== p.key) : [...r.permissions, p.key] })) reload(); }}
-                        className={cn("press flex items-start gap-2 rounded-lg px-2.5 py-2 text-left", on ? "bg-accent/10" : "bg-surface-2 hover:bg-surface-3")}
-                      >
-                        <span className={cn("mt-0.5 grid size-4 shrink-0 place-items-center rounded border", on ? "border-accent bg-accent text-accent-ink" : "border-line-strong")}>{on && <Check size={11} />}</span>
-                        <span>
-                          <span className="block text-[12px] font-medium">{p.label}</span>
-                          <span className="block text-[11px] text-text-3">{p.hint}</span>
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-        <Button size="sm" className="mt-3" onClick={async () => { if (await insert("roles", { org_id: me.org_id, name: "New role", level: 20, permissions: [] })) reload(); }}>
-          <Plus size={14} /> Add role
-        </Button>
-      </Card>
-      <Card title="Positions" description="Job titles. They describe someone, they don't change what they can do.">
-        <div className="divide-y divide-line rounded-xl border border-line">
-          {data.positions.map((p) => (
-            <div key={p.id} className="flex items-center gap-2 px-3 py-1.5">
-              <InlineText value={p.name} onSave={async (v) => { const ok = await update("positions", p.id, { name: v.trim() }); if (ok) reload(); return ok; }} className="w-72" />
-              <span className="ml-auto text-[11px] text-text-3">{data.people.filter((x) => x.position_id === p.id).length} people</span>
-            </div>
-          ))}
-        </div>
-        <Button size="sm" className="mt-3" onClick={async () => { if (await insert("positions", { org_id: me.org_id, name: "New position", sort: data.positions.length })) reload(); }}>
-          <Plus size={14} /> Add position
-        </Button>
-      </Card>
-    </div>
   );
 }
 

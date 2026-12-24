@@ -34,7 +34,7 @@ async function Gate({ children }: { children: React.ReactNode }) {
         <div className="max-w-sm text-center">
           <h1 className="text-xl font-semibold">You&apos;re signed in, but not on a team yet</h1>
           <p className="mt-2 text-sm text-text-2">
-            Ask your team lead to add {auth.user.email} in People, then reload this page.
+            Ask your team lead to add {auth.user.email} in Settings → Users, then reload this page.
           </p>
           <form action="/auth/signout" method="post" className="mt-6">
             <button className="press h-10 rounded-xl bg-surface-2 px-4 text-sm hover:bg-surface-3">Sign out</button>

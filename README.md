@@ -31,11 +31,19 @@ There are two orgs: **Quiqup (Test)**, seeded with the CS Beirut team for trying
 ## Since Phase 2
 
 - **One key, one holder**: the database allows one open holding per key. Every hand-over goes through `key_move()`, which locks the key, checks who the caller saw holding it (first one wins), moves it and logs it in one step. If someone else holds a key, the button reads "Take key"; the log records who took it from whom.
-- **Pagination**: one `Pagination` component (25 per page by default). The key log and score history page on the server; the People list pages in memory after filters.
+- **Pagination**: one `Pagination` component (25 per page by default). The key log and score history page on the server; Settings → Users pages in memory after filters.
 - **Weekly staffing**: the Staffing button on the schedule edits this week's staffing and max-off numbers without changing the team defaults. Weeks with custom numbers show a "Custom staffing" chip and can be reset. Smart assign uses the week's numbers. The numbers are added up per day next to who is available, here and in Settings → Staffing, with warnings when a day or the week asks for more people than there are, or a weekend day asks for more than a weekday (`week-load.ts`). Under them, each hour shows how many people are free for chats and calls: on shift, minus repeating tasks that take someone offline (from their start time, or just before the deadline when that's all they have, using the template's estimate), minus breaks (`hour-coverage.ts`). Booked breaks count at their booked time; the others are placed where most people are free, inside the shift's allowed break times: the best case. Red means the team's "warn before a break" number or fewer are free (2 when none is set).
 - **Top bar**: search (pages, people, keys and, for planners, shifts; Ctrl K), a notifications bell (placeholder), and a profile menu with the theme switch and "Enable notifications" (asks the browser, saves each person's choice in `user_settings`; nothing is sent yet). The workspace switcher is at the bottom of the sidebar.
 - **Shift counts** need the new `schedule.counts` permission (planners have it, agents don't).
 - Themed scrollbars that hide when you're not scrolling, and clicking outside the schedule clears the selection.
+
+## People, users and ownership
+
+- **People** is the directory everyone can open: name, team, position and work email, nothing to edit. **Settings → Users** (`people.manage`) is where people are added, moved, given a role or deactivated, with filters and who has signed in. Nothing here sends an email or an invitation.
+- **Roles** are the only place permissions live; there are no switches per person. For an exception, copy a role and change the copy. A role someone still has (also someone deactivated) can't be deleted. Positions are job titles only.
+- **One owner** per organization, shown in Settings → Organization. The Owner role can't be picked, copied, edited or removed; it moves with `transfer_ownership()`, called by the owner, to someone active who has signed in for real. The old owner takes a role with `org.manage`, normally Admin. It is written to `audit_log`, which only database functions can write to.
+- **Workspace managers**: whoever has `people.manage` without `org.manage`. They change people and teams in their own workspace only, enforced by `people_access_guard` and the `teams_write` policy. Schedules, tasks, attendance and the other settings are not limited per workspace yet: do that before adding a second workspace.
+- SQL test: `supabase/tests/role_guard.sql`.
 
 ## Attendance (slice 1)
 
@@ -111,7 +119,7 @@ npm run dev
    Authorized redirect URI: `https://<project-ref>.supabase.co/auth/v1/callback`
 2. In Supabase → Authentication → Providers → Google, paste the client ID and secret and enable it.
 3. In Supabase → Authentication → URL Configuration, set the Site URL to `https://schedule-flax-phi.vercel.app` and add `https://schedule-flax-phi.vercel.app/**` and `http://localhost:3000/**` to the redirect URLs.
-4. In the app, open People, edit yourself and set your @quiqup.com email. Your next Google sign-in links to that person.
+4. In the app, open Settings → Users, edit yourself and set your @quiqup.com email. Your next Google sign-in links to that person.
 
 Sign-ups from domains not listed under Settings → Organization are refused by the database.
 

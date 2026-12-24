@@ -14,7 +14,7 @@ import { NotificationBell } from "./notifications";
 import { disconnectBrowser, useDesktopAlerts } from "@/lib/desktop-alerts";
 import { supabase } from "@/lib/supabase/client";
 import { cn } from "@/lib/cn";
-import { can, type OfficeKey, type Person, type ShiftTemplate, type Team } from "@/lib/types";
+import { can, SETTINGS_PERMS, type OfficeKey, type Person, type ShiftTemplate, type Team } from "@/lib/types";
 import { fmtSeg } from "@/lib/time";
 
 const noSubscribe = () => () => {};
@@ -170,10 +170,10 @@ function SearchPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (v
     { id: "p-prefs", group: "Pages", label: "Preferences", icon: ListOrdered, href: "/preferences" },
     { id: "p-att", group: "Pages", label: "Team status", icon: Clock3, href: "/team-status", keywords: "attendance check in out presence maqsam freshchat" },
     { id: "p-tasks", group: "Pages", label: "Tasks", icon: ClipboardList, href: "/tasks", keywords: "tasks to do assign board templates" },
+    { id: "p-people", group: "Pages", label: "People", icon: Users, href: "/people", keywords: "directory email team" },
     { id: "p-keys", group: "Pages", label: "Keys", icon: KeyRound, href: "/keys" },
     ...(can(me, "attendance.manage") || can(me, "tasks.manage") ? [{ id: "p-reports", group: "Pages" as const, label: "Reports", icon: BarChart3, href: "/reports" }] : []),
-    ...(can(me, "people.manage") ? [{ id: "p-people", group: "Pages" as const, label: "People", icon: Users, href: "/people" }] : []),
-    ...(["org.manage", "settings.manage"].some((p) => can(me, p)) ? [{ id: "p-settings", group: "Pages" as const, label: "Settings", icon: Settings, href: "/settings" }] : []),
+    ...(SETTINGS_PERMS.some((p) => can(me, p)) ? [{ id: "p-settings", group: "Pages" as const, label: "Settings", icon: Settings, href: "/settings", keywords: "users roles owner" }] : []),
   ], [me]);
 
   const results = useMemo(() => {
@@ -185,7 +185,7 @@ function SearchPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (v
     for (const p of src?.people ?? []) if (hit(p.full_name, p.display_name, teamName(p.team_id))) out.push({
       id: p.id, group: "People", label: p.full_name, sub: [p.display_name !== p.full_name && p.display_name, teamName(p.team_id)].filter(Boolean).join(" · "),
       color: p.color, href: `/schedule?q=${encodeURIComponent(p.display_name)}`,
-      alt: can(me, "people.manage") ? { label: "Edit", href: `/people?edit=${p.id}` } : undefined,
+      alt: can(me, "people.manage") ? { label: "Edit", href: `/settings?tab=users&edit=${p.id}` } : undefined,
     });
     for (const k of src?.keys ?? []) if (hit(k.name, k.description)) out.push({
       id: k.id, group: "Keys", label: k.name, sub: k.description ?? undefined, color: k.color, icon: KeyRound, href: `/keys?key=${k.id}`,

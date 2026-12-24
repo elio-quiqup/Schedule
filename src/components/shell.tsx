@@ -12,7 +12,7 @@ import { TopBar } from "./topbar";
 import { AvailabilityAsk } from "./availability-ask";
 import { AnnouncementBanner } from "./announcements/banner";
 import { cn } from "@/lib/cn";
-import { can, type Me, type Workspace } from "@/lib/types";
+import { can, SETTINGS_PERMS, type Me, type Workspace } from "@/lib/types";
 
 // Sidebar groups. A group with no page this person can see is hidden.
 const NAV_GROUPS: { label?: string; items: { href: string; label: string; icon: typeof Home }[] }[] = [
@@ -32,7 +32,7 @@ const NAV_GROUPS: { label?: string; items: { href: string; label: string; icon: 
 ];
 // Pages only some roles see.
 // Any one of the listed permissions shows the page.
-const NAV_PERM: Record<string, string[]> = { "/people": ["people.manage"], "/reports": ["attendance.manage", "tasks.manage"] };
+const NAV_PERM: Record<string, string[]> = { "/reports": ["attendance.manage", "tasks.manage"] };
 
 // A thin line between groups, with the group name when the sidebar is open.
 function GroupHead({ label, collapsed }: { label: string; collapsed: boolean }) {
@@ -155,8 +155,8 @@ export function Shell({ me, workspaces, children }: { me: Me; workspaces: Worksp
               </div>
             ))}
             <div className="flex-1" />
-            {["org.manage", "settings.manage"].some((p) => can(me, p)) && <div className="mx-2.5 my-1 border-t border-line" aria-hidden />}
-            {["org.manage", "settings.manage"].some((p) => can(me, p)) && <Link
+            {SETTINGS_PERMS.some((p) => can(me, p)) && <div className="mx-2.5 my-1 border-t border-line" aria-hidden />}
+            {SETTINGS_PERMS.some((p) => can(me, p)) && <Link
               href="/settings"
               title={mini ? "Settings" : undefined}
               className={cn(
