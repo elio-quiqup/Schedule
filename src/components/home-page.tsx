@@ -13,8 +13,8 @@ import { todayIn } from "@/lib/attendance";
 import { supabase } from "@/lib/supabase/client";
 import { useWorkspaceData } from "@/lib/use-workspace-data";
 import { can, type Assignment } from "@/lib/types";
-import { iso, weekDays, weekStartOf } from "@/lib/time";
-import { alpha, describe } from "./schedule/logic";
+import { fmtSeg, iso, weekDays, weekStartOf } from "@/lib/time";
+import { alpha, describe, halfDayText } from "./schedule/logic";
 import { cn } from "@/lib/cn";
 
 type Pub = Assignment & { public_note?: string | null };
@@ -63,6 +63,8 @@ export function HomePage() {
       {todayA?.kind === "shift" && (
         <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-text-2">
           <span className="flex items-center gap-1.5">{todayA.location === "remote" ? <><HomeIcon size={13} /> Remote</> : <><Building2 size={13} /> Onsite</>}</span>
+          {(todayA.overtime_segments ?? []).map((s) => <span key={s.start}>Overtime {fmtSeg(s)}</span>)}
+          {todayA.partial_leave && <span>{halfDayText(todayA.partial_leave, new Map((data?.leaveTypes ?? []).map((l) => [l.id, l])))}</span>}
           {todayKey && <span className="flex items-center gap-1.5"><KeyRound size={13} style={{ color: todayKey.color }} /> {todayKey.name} key for this shift</span>}
           {todayA.public_note && <span className="flex items-center gap-1.5"><Globe size={13} /> {todayA.public_note}</span>}
         </p>
@@ -91,6 +93,8 @@ export function HomePage() {
                   <div className="mt-1 text-[12px] font-medium">
                     {!a ? "—" : a.kind === "shift" ? describe(a, templates) : a.kind === "off" ? "Off" : a.kind === "sick" ? "Sick" : a.kind === "pending_leave" ? "Leave pending" : lt?.name ?? "Leave"}
                   </div>
+                  {a?.kind === "shift" && (a.overtime_segments ?? []).map((s) => <div key={s.start} className="mt-0.5 text-[11px] text-text-2">+ Overtime {fmtSeg(s)}</div>)}
+                  {a?.partial_leave && <div className="mt-0.5 text-[11px] text-text-2">Half day off {fmtSeg(a.partial_leave)}{a.partial_leave.status === "pending" && " (pending)"}</div>}
                   <div className="mt-1 flex gap-1 text-text-3">
                     {a?.location === "remote" && a.kind === "shift" && <HomeIcon size={11} />}
                     {a?.key_id && <KeyRound size={11} style={{ color: data.keys.find((k) => k.id === a.key_id)?.color }} />}

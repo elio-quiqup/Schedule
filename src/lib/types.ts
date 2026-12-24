@@ -1,4 +1,5 @@
-export type Segment = { start: string; end: string };
+/** request: the accepted overtime request that put it there. */
+export type Segment = { start: string; end: string; request?: string };
 export type Kind = "shift" | "off" | "leave" | "sick" | "pending_leave";
 
 export type Person = {
@@ -23,10 +24,14 @@ export type OfficeKey = { id: string; workspace_id: string; name: string; descri
 export type KeyHolding = { id: string; key_id: string; person_id: string; since: string; until: string | null };
 export type KeyLog = { id: string; key_id: string; person_id: string | null; actor_id: string | null; action: string; from_person_id?: string | null; shift_date: string | null; note: string | null; at: string };
 export type LeaveType = { id: string; org_id: string; name: string; code: string; kind: "leave" | "sick" | "other"; color: string; paid: boolean; requires_approval: boolean; yearly_allowance: number | null; sort: number; archived: boolean };
+/** Half a day of leave taken out of a shift, from an accepted request. Pending: the shift's hours are still the full ones.
+ *  Approved: `segments` on the day are what is left; `segments` here is what the day had before. */
+export type PartialLeave = { start: string; end: string; leave_type_id: string | null; status: "pending" | "approved"; segments?: Segment[] | null; request?: string };
 export type Assignment = {
   id?: string; workspace_id: string; person_id: string; date: string; kind: Kind;
   shift_template_id: string | null; segments: Segment[] | null; overtime_segments: Segment[] | null;
   leave_type_id: string | null; location: "onsite" | "remote"; key_id: string | null; tag_ids: string[];
+  partial_leave?: PartialLeave | null;
 };
 export type Note = { id?: string; workspace_id: string; person_id: string; date: string; visibility: "private" | "public"; body: string };
 export type Week = { id: string; workspace_id: string; week_start: string; status: "draft" | "published"; version: number; has_unpublished_changes: boolean; published_at: string | null };
@@ -44,6 +49,7 @@ export const PERMISSIONS: { key: string; label: string; hint: string }[] = [
   { key: "schedule.edit", label: "Edit schedule", hint: "Change draft cells" },
   { key: "schedule.publish", label: "Publish schedule", hint: "Make a week visible to agents" },
   { key: "schedule.counts", label: "See shift counts", hint: "Shift counts table and per-team “on shift” totals" },
+  { key: "announcements.send", label: "Send announcements", hint: "Announcements to teams; with “Publish schedule”, also overtime and half-day requests" },
   { key: "swaps.approve", label: "Approve swaps", hint: "Approve or reject shift swaps agents agreed between them" },
   { key: "notes.private", label: "Private notes", hint: "Read and write planner-only notes" },
   { key: "keys.manage", label: "Manage keys", hint: "Assign keys to anyone" },

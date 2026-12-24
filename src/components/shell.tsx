@@ -4,12 +4,13 @@ import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import * as Dropdown from "@radix-ui/react-dropdown-menu";
 import {
-  CalendarDays, Home, KeyRound, Users, Settings, Clock, ListOrdered, ChevronsUpDown, Check, PanelLeft, BarChart3, ClipboardList, X,
+  CalendarDays, Home, KeyRound, Users, Settings, Clock, ListOrdered, ChevronsUpDown, Check, PanelLeft, BarChart3, ClipboardList, Megaphone, X,
 } from "lucide-react";
 import { AppContext } from "./app-context";
 import { Logo, LogoMark } from "./logo";
 import { TopBar } from "./topbar";
 import { AvailabilityAsk } from "./availability-ask";
+import { AnnouncementBanner } from "./announcements/banner";
 import { cn } from "@/lib/cn";
 import { can, type Me, type Workspace } from "@/lib/types";
 
@@ -21,6 +22,7 @@ const NAV_GROUPS: { label?: string; items: { href: string; label: string; icon: 
     { href: "/preferences", label: "Preferences", icon: ListOrdered },
     { href: "/team-status", label: "Team status", icon: Clock },
     { href: "/tasks", label: "Tasks", icon: ClipboardList },
+    { href: "/announcements", label: "Announcements", icon: Megaphone },
   ] },
   { label: "Team", items: [
     { href: "/people", label: "People", icon: Users },
@@ -213,6 +215,7 @@ export function Shell({ me, workspaces, children }: { me: Me; workspaces: Worksp
             </div>
           )}
           <TopBar onMenu={narrow ? () => setMenuOpen(true) : undefined} menuOpen={menuOpen} />
+          <AnnouncementBanner />
           <main className="relative min-h-0 flex-1 overflow-auto">
             <div key={path}>
               {children}

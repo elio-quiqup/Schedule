@@ -2,7 +2,7 @@
 import { memo } from "react";
 import { Home, KeyRound, Lock, Globe, Clock3, AlertTriangle } from "lucide-react";
 import type { Assignment, LeaveType, OfficeKey, ShiftTemplate, Tag } from "@/lib/types";
-import { alpha, describe, overtimeMinutes, segmentsOf } from "./logic";
+import { alpha, describe, halfDayText, overtimeMinutes, segmentsOf } from "./logic";
 import { fmtSeg } from "@/lib/time";
 import { hours } from "@/lib/time";
 import { cn } from "@/lib/cn";
@@ -36,11 +36,20 @@ export const Cell = memo(function Cell({
   } else if (a.kind === "shift") {
     const t = a.shift_template_id ? templates.get(a.shift_template_id) : undefined;
     const color = t?.color ?? "#8a8a8a";
-    const custom = !!a.segments?.length;
+    const custom = !!a.segments?.length && !a.partial_leave;
     const split = !was && (a.segments?.length ?? t?.segments.length ?? 0) > 1;
     style = { background: alpha(color, 0.2), boxShadow: `inset 0 0 0 1px ${alpha(color, 0.35)}` };
     const ot = overtimeMinutes(a);
-    body = (
+    const half = a.partial_leave;
+    const halfTitle = half ? halfDayText(half, leaveTypes) : undefined;
+    const halfWord = half?.status === "pending" ? "pending" : (half?.leave_type_id && leaveTypes.get(half.leave_type_id)?.code) || "leave";
+    body = half && !split && !was ? (
+      // A half day off gets its own line, so the hours always show however narrow the column is.
+      <span className="flex min-w-0 flex-1 flex-col justify-center leading-[1.25]" title={`${describe(a, templates)} · ${halfTitle}${ot > 0 ? ` · Overtime ${hours(ot)}` : ""}`}>
+        <span className="truncate">{t?.code && <span className="mr-1 font-semibold">{t.code}</span>}{describe(a, templates) || t?.name || "Shift"}</span>
+        <span className={cn("truncate text-[10px]", half.status === "pending" ? "text-warn" : "opacity-75")}>½ {halfWord}{ot > 0 && ` · +${hours(ot)}`}</span>
+      </span>
+    ) : (
       <>
         {split ? (
           // A split shift: one line per part, so both parts fit however narrow the column is.
@@ -59,8 +68,9 @@ export const Cell = memo(function Cell({
             {custom && <span className="ml-1 rounded bg-black/20 px-1 text-[10px] uppercase tracking-wide">custom</span>}
           </span>
         )}
-        {ot > 0 && (
-          <span className="flex items-center gap-0.5 rounded bg-black/25 px-1 text-[10px]" title={`Overtime ${hours(ot)}`}>
+        {half && <span title={`${halfTitle}${ot > 0 ? ` · Overtime ${hours(ot)}` : ""}`} className={cn("shrink-0 rounded px-1 text-[10px]", half.status === "pending" ? "bg-warn/20 text-warn" : "bg-black/25")}>½</span>}
+        {ot > 0 && !(was && half) && (
+          <span className="flex shrink-0 items-center gap-0.5 rounded bg-black/25 px-1 text-[10px]" title={`Overtime ${hours(ot)}`}>
             <Clock3 size={9} />+{hours(ot)}
           </span>
         )}

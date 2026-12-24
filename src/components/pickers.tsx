@@ -187,8 +187,8 @@ export function TimeInput({
 
 // ── Date ──
 export function DatePicker({
-  value, onChange, children, align = "end",
-}: { value?: string; onChange: (iso: string) => void; children: React.ReactNode; align?: "start" | "end" | "center" }) {
+  value, onChange, children, align = "end", min,
+}: { value?: string; onChange: (iso: string) => void; children: React.ReactNode; align?: "start" | "end" | "center"; /** Earliest day they can pick. */ min?: string }) {
   const [open, setOpen] = useState(false);
   const selected = value ? parseISO(value) : undefined;
   const [month, setMonth] = useState(() => startOfMonth(selected ?? new Date()));
@@ -216,9 +216,10 @@ export function DatePicker({
               return (
                 <button
                   key={d.toISOString()}
+                  disabled={!!min && format(d, "yyyy-MM-dd") < min}
                   onClick={() => { onChange(format(d, "yyyy-MM-dd")); setOpen(false); }}
                   className={cn(
-                    "press grid h-8 place-items-center rounded-lg text-[13px] tabular-nums",
+                    "press grid h-8 place-items-center rounded-lg text-[13px] tabular-nums disabled:pointer-events-none disabled:opacity-35",
                     on ? "bg-accent font-semibold text-accent-ink" : "hover:bg-surface-3",
                     !on && !isSameMonth(d, month) && "text-text-3",
                     !on && isSameDay(d, today) && "font-semibold text-accent",

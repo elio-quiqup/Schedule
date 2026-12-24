@@ -2,7 +2,7 @@
 import type { Assignment, LeaveType, ShiftTemplate } from "./types";
 import { fmtSeg } from "./time";
 
-export type Work = Pick<Assignment, "kind" | "shift_template_id" | "segments" | "overtime_segments" | "leave_type_id" | "location" | "key_id" | "tag_ids">;
+export type Work = Pick<Assignment, "kind" | "shift_template_id" | "segments" | "overtime_segments" | "leave_type_id" | "location" | "key_id" | "tag_ids" | "partial_leave">;
 export type ChangeRow = {
   id: number; person_id: string; date: string; before: Work | null; after: Work | null;
   note_changed: boolean; actor_id: string | null; at: string;
@@ -34,7 +34,8 @@ export function workText(w: Work | null, { templates, leaveTypes }: Maps): strin
   if (w.kind === "sick") return "Sick";
   if (w.kind !== "shift") return (w.leave_type_id && leaveTypes.get(w.leave_type_id)?.name || "Leave") + (w.kind === "pending_leave" ? " (pending)" : "");
   const segs = w.segments?.length ? w.segments : (w.shift_template_id && templates.get(w.shift_template_id)?.segments) || [];
-  return (segs.map(fmtSeg).join(" · ") || "Shift") + (w.location === "remote" ? " (WFH)" : "");
+  return (segs.map(fmtSeg).join(" · ") || "Shift") + (w.location === "remote" ? " (WFH)" : "")
+    + (w.partial_leave ? ` + half day${w.partial_leave.status === "pending" ? " (pending)" : ""}` : "");
 }
 
 /** The old value for a marked cell; when the hours are the same, what else changed. */

@@ -35,6 +35,7 @@ const day = (d: string) => format(parseISO(d), "EEE d MMM");
 export function cellLabel(a: Assignment | null | undefined, data: WorkspaceData) {
   if (!a) return "Nothing";
   if (a.kind === "shift") {
+    if (a.partial_leave) return `${(a.segments ?? data.templates.find((x) => x.id === a.shift_template_id)?.segments ?? []).map(fmtSeg).join(", ")} + half day`;
     const t = data.templates.find((x) => x.id === a.shift_template_id);
     const base = a.segments?.length ? a.segments.map(fmtSeg).join(", ") : t ? (t.code || t.name) : "Shift";
     return a.location === "remote" ? `${base} (WFH)` : base;

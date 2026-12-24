@@ -1,4 +1,4 @@
-import type { Assignment, KeyHolding, OfficeKey, Person, Segment, ShiftTemplate, StaffingRule, CoverageRule } from "@/lib/types";
+import type { Assignment, KeyHolding, LeaveType, OfficeKey, PartialLeave, Person, Segment, ShiftTemplate, StaffingRule, CoverageRule } from "@/lib/types";
 import { segMinutes, weekdayIndex, fmtSeg } from "@/lib/time";
 import type { WorkspaceData } from "@/lib/use-workspace-data";
 
@@ -34,6 +34,14 @@ export const blankAssignment = (workspaceId: string, personId: string, date: str
   location: "onsite", key_id: null, tag_ids: [],
 });
 
+/** The same day without its half day of leave (and with its full hours back). For copying a day somewhere else. */
+export function withoutHalfDay(a: Assignment): Assignment {
+  if (!a.partial_leave) return a;
+  return { ...a, partial_leave: null, segments: a.partial_leave.status === "approved" ? a.partial_leave.segments ?? null : a.segments };
+}
+export const halfDayText = (p: PartialLeave, leaveTypes: Map<string, LeaveType>) =>
+  `Half day off ${fmtSeg(p)} · ${(p.leave_type_id && leaveTypes.get(p.leave_type_id)?.name) || "Leave"}${p.status === "pending" ? " · waiting for approval" : ""}`;
+
 /** Strips the row down to what we write. */
 export const toRow = (a: Assignment) => ({
   workspace_id: a.workspace_id, person_id: a.person_id, date: a.date, kind: a.kind,
@@ -42,6 +50,7 @@ export const toRow = (a: Assignment) => ({
   overtime_segments: a.kind === "shift" ? a.overtime_segments : null,
   leave_type_id: a.kind === "leave" || a.kind === "pending_leave" || a.kind === "sick" ? a.leave_type_id : null,
   location: a.location, key_id: a.kind === "shift" ? a.key_id : null, tag_ids: a.tag_ids,
+  partial_leave: a.kind === "shift" ? a.partial_leave ?? null : null,
 });
 
 export type DayFlag = { level: "bad" | "warn"; text: string };

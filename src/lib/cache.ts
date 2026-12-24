@@ -98,7 +98,7 @@ if (typeof window !== "undefined") {
   channel();
   // Back to this tab: attendance and tasks may have changed elsewhere (another device, a lead's fix).
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") { invalidate("att:"); invalidate("tasks:"); invalidate("notif:"); invalidate("changes:"); }
+    if (document.visibilityState === "visible") { invalidate("att:"); invalidate("tasks:"); invalidate("notif:"); invalidate("changes:"); invalidate("ann:"); }
   });
 }
 

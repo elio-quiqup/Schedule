@@ -5,7 +5,7 @@ import { Building2, Home, KeyRound, Lock, Globe, Plus, Trash2, Check, AlertTrian
 import { Button, Field, Segmented, Sheet, Switch, Textarea } from "@/components/ui";
 import type { Assignment, Kind, Person, Segment } from "@/lib/types";
 import type { WorkspaceData } from "@/lib/use-workspace-data";
-import { alpha, blankAssignment, heldBy } from "./logic";
+import { alpha, blankAssignment, halfDayText, heldBy, withoutHalfDay } from "./logic";
 import { fmtSeg, hours, segMinutes } from "@/lib/time";
 import { cn } from "@/lib/cn";
 import { TimeInput } from "@/components/pickers";
@@ -115,6 +115,15 @@ export function CellEditor({
 
         {status === "shift" && (
           <>
+            {d.partial_leave && (
+              <div className="flex items-center gap-3 rounded-xl bg-surface-2 px-3 py-2.5">
+                <div className="min-w-0 flex-1">
+                  <div className="text-[13px] font-medium">Half day of leave</div>
+                  <div className="text-[11px] text-text-3">{halfDayText(d.partial_leave, new Map(data.leaveTypes.map((l) => [l.id, l]))).replace("Half day off ", "")}</div>
+                </div>
+                <Button size="sm" onClick={() => { const full = withoutHalfDay(d); setD(full); setMode(full.segments?.length ? "custom" : "template"); }}>Remove</Button>
+              </div>
+            )}
             <div className="grid gap-3">
               {[...byCat, ...(uncategorised.length ? [{ c: { id: "none", name: "Other", color: "#8a8a8a" }, items: uncategorised }] : [])].map(
                 ({ c, items }) =>
@@ -130,7 +139,7 @@ export function CellEditor({
                           return (
                             <button
                               key={t.id}
-                              onClick={() => { setMode("template"); set({ shift_template_id: t.id, segments: null }); }}
+                              onClick={() => { setMode("template"); set({ shift_template_id: t.id, segments: null, partial_leave: null }); }}
                               className={cn("press relative rounded-xl px-3 py-2 text-left text-[12px] font-medium", !allowed(t.id) && "opacity-45")}
                               style={{
                                 background: alpha(t.color, on ? 0.32 : 0.16),

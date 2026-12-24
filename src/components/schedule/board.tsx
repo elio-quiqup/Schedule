@@ -33,7 +33,7 @@ import { RecurringDialog } from "./recurring-dialog";
 import { PublishDialog, SeenDialog, useWeekChanges } from "./changes";
 import { wasText } from "@/lib/schedule-changes";
 import {
-  blankAssignment, cellKey, heldBy, keyFlags, overtimeMinutes, splitKey, staffingFor, toRow, workedMinutes,
+  blankAssignment, cellKey, heldBy, keyFlags, overtimeMinutes, splitKey, staffingFor, toRow, withoutHalfDay, workedMinutes,
 } from "./logic";
 
 type Change = { key: string; before: Assignment | null; after: Assignment | null };
@@ -418,7 +418,7 @@ export function ScheduleBoard() {
       ...(kind !== "shift" ? { shift_template_id: null, segments: null, overtime_segments: null, key_id: null } : {}),
     }));
   const setTemplate = (id: string) =>
-    patchSelection((prev, p, d) => ({ ...base(prev, p, d), kind: "shift", shift_template_id: id, segments: null, leave_type_id: null }));
+    patchSelection((prev, p, d) => ({ ...base(prev, p, d), kind: "shift", shift_template_id: id, segments: null, leave_type_id: null, partial_leave: null }));
   const setKey = (keyId: string | null) =>
     patchSelection((prev) => (prev?.kind === "shift" ? { ...prev, key_id: keyId } : undefined));
   const setLocation = (loc: "onsite" | "remote") =>
@@ -446,7 +446,7 @@ export function ScheduleBoard() {
       const r = active.r + item.dr, c = active.c + item.dc;
       const k = keyAt({ r, c });
       if (!k) continue;
-      out.push({ key: k, after: item.a ? { ...item.a, id: undefined, person_id: rows[r].id, date: days[c] } : null });
+      out.push({ key: k, after: item.a ? { ...withoutHalfDay(item.a), id: undefined, person_id: rows[r].id, date: days[c] } : null });
     }
     apply(out);
   };
@@ -558,7 +558,8 @@ export function ScheduleBoard() {
     const targets = sel.has(cellKey(editor.personId, editor.date)) && sel.size > 1 ? selected() : [{ personId: editor.personId, date: editor.date }];
     const ok = await apply(targets.map(({ personId, date }) => ({
       key: cellKey(personId, date),
-      after: s.assignment ? { ...s.assignment, id: undefined, person_id: personId, date } : null,
+      after: s.assignment
+        ? { ...(personId === editor.personId && date === editor.date ? s.assignment : withoutHalfDay(s.assignment)), id: undefined, person_id: personId, date } : null,
     })), { quiet: true });
     if (!ok) return false;
     // notes
@@ -592,7 +593,7 @@ export function ScheduleBoard() {
       .filter((a) => ids.has(a.person_id))
       .map((a) => {
         const date = iso(addDays(parseISO(a.date), 7));
-        return { key: cellKey(a.person_id, date), after: { ...(a as Assignment), id: undefined, date } };
+        return { key: cellKey(a.person_id, date), after: { ...withoutHalfDay(a), id: undefined, date } };
       })
       .filter((x: { key: string }) => mode === "all" || !cells.has(x.key));
     setCopyOpen(false);
@@ -1164,7 +1165,7 @@ export function ScheduleBoard() {
                       <CM.Portal>
                         <CM.SubContent className="menu-panel anim-pop" sideOffset={4}>
                           {activeTemplates.map((t) => (
-                            <CM.Item key={t.id} className="menu-item" onSelect={() => apply(keys.map((k) => { const { personId, date } = splitKey(k); const prev = cells.get(k); return { key: k, after: prev && prev.kind !== "shift" ? prev : { ...base(prev, personId, date), kind: "shift" as Kind, shift_template_id: t.id, segments: null } }; }))}>
+                            <CM.Item key={t.id} className="menu-item" onSelect={() => apply(keys.map((k) => { const { personId, date } = splitKey(k); const prev = cells.get(k); return { key: k, after: prev && prev.kind !== "shift" ? prev : { ...base(prev, personId, date), kind: "shift" as Kind, shift_template_id: t.id, segments: null, partial_leave: null } }; }))}>
                               <span className="size-2 rounded-full" style={{ background: t.color }} />{t.code ? `${t.code} · ` : ""}{t.name}
                             </CM.Item>
                           ))}
