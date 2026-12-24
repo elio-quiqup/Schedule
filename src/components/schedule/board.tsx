@@ -1380,6 +1380,7 @@ export function ScheduleBoard() {
                 </div>
               )}
               {smart.plan.noDayOff.length > 0 && <p className="flex items-center gap-1.5 rounded-xl bg-warn/10 px-3 py-2 text-[12px] text-warn"><AlertTriangle size={12} className="shrink-0" /> No free day left for a day off: {smart.plan.noDayOff.map((p) => p.display_name).join(", ")}.</p>}
+              {smart.plan.unfilled.length > 0 && <p className="flex items-start gap-1.5 rounded-xl bg-warn/10 px-3 py-2 text-[12px] text-warn"><AlertTriangle size={12} className="mt-0.5 shrink-0" /> Left empty, because no shift has room: {smart.plan.unfilled.map((u) => `${u.person.display_name} (${format(parseISO(u.date), "EEE")})`).join(", ")}.</p>}
               {smart.plan.stats.offFixed > 0 && <p className="flex items-center gap-1.5 rounded-xl bg-ok/10 px-3 py-2 text-[12px] text-ok"><CalendarCheck2 size={12} /> {smart.plan.stats.offFixed} fixed days off will be placed. Those people get one more day off this week.</p>}
               {customStaffing && <p className="flex items-center gap-1.5 rounded-xl bg-accent/10 px-3 py-2 text-[12px] text-accent"><SlidersHorizontal size={12} /> Using this week&apos;s custom staffing and coverage, not the team defaults.</p>}
               {smart.prefs === 0 && <p className="rounded-xl bg-warn/10 px-3 py-2 text-[12px] text-warn">No one has submitted preferences for this week yet. Smart assign will still fill the gaps using staffing needs.</p>}

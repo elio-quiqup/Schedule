@@ -51,7 +51,7 @@ export function thinText(thin: ThinHour[]): string {
 
 /** A shift to choose from. `lack` = people still under its minimum; `room` = how many more its maximum allows. */
 export type MixShift = { shift: ShiftTimes; lack: number; room: number };
-type Day = { shifts: MixShift[]; fixed?: HourShift[]; tasks: HourTask[]; hours: number[]; minFree: number };
+type Day = { shifts: MixShift[]; fixed?: HourShift[]; tasks: HourTask[]; hours: number[]; minFree: number; /** The hours win over the minimums. */ hoursFirst?: boolean };
 
 const MAX_MIXES = 4000;
 /** How many ways `n` people can be spread over `k` shifts. */
@@ -60,18 +60,18 @@ const ways = (n: number, k: number) => { let w = 1; for (let i = 1; i < k; i++) 
 /**
  * The best ways to spread `n` more people over the shifts, as people per shift. In this order: no shift over its
  * maximum, the shift minimums, then as few thin hours as possible (nobody free counts more than one). Numbers someone
- * typed for a shift win; the hours decide where everyone else goes.
+ * typed for a shift win; the hours decide where everyone else goes. `hoursFirst` swaps those two.
  * All of them are returned, so preferences can choose. A mix with fewer than `n` people leaves the rest free to go anywhere.
  */
 export function bestMixes(day: Day, n: number): { mixes: number[][]; covered: boolean } {
-  const { shifts, fixed = [], tasks, hours, minFree } = day;
+  const { shifts, fixed = [], tasks, hours, minFree, hoursFirst } = day;
   if (!shifts.length) return { mixes: [], covered: false };
   const cost = (v: number[]) => {
     const over = v.reduce((s, x, k) => s + Math.max(0, x - shifts[k].room), 0);
     const lack = v.reduce((s, x, k) => s + Math.max(0, shifts[k].lack - x), 0);
     const thin = thinHours([...fixed, ...v.map((x, k) => templateShift(shifts[k].shift, x))], tasks, hours, minFree)
       .reduce((s, h) => s + (minFree - h.free) ** 2, 0);
-    return over * 1e9 + lack * 1e6 + thin;
+    return over * 1e12 + (hoursFirst ? thin * 1e6 + lack : lack * 1e6 + thin);
   };
   // A big team has too many mixes to try them all: spread as many as we can, then add the others one by one.
   let size = n;
@@ -116,6 +116,6 @@ const needs = new Map<string, number>();
 export const isSplit = (t: Pick<ShiftTemplate, "segments">) => t.segments.length > 1;
 
 /** A team's shifts under its minimums and maximums, before anyone is placed. */
-export const mixShifts = (tpls: ShiftTemplate[], rule: (tpl: string) => { min: number | null; max: number | null }): MixShift[] =>
-  tpls.map((t) => ({ t, r: rule(t.id) })).filter(({ t, r }) => !isSplit(t) || (r.min ?? 0) > 0)
+export const mixShifts = (tpls: ShiftTemplate[], rule: (tpl: string) => { min: number | null; max: number | null }, splitAsked = true): MixShift[] =>
+  tpls.map((t) => ({ t, r: rule(t.id) })).filter(({ t, r }) => !splitAsked || !isSplit(t) || (r.min ?? 0) > 0)
     .map(({ t, r }) => ({ shift: t, lack: r.min ?? 0, room: r.max ?? Infinity }));
