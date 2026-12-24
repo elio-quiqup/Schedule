@@ -20,7 +20,7 @@
 //    table column). label={false} shows the icon only (with a tooltip title).
 //
 //  TaskMeta({ task, now, tz?, reason = false, className? })
-//    One wrapping line of small facts: due time (red "Overdue" when late), checklist n/m, comments n,
+//    One wrapping line of small facts: start time and deadline (red when missed), checklist n/m, comments n,
 //    time spent (ticks from `now`; "of 30m" when there is an estimate, "Est. 30m" before any work).
 //    tz defaults to the current workspace's time zone. reason adds "Blocked: …" / "Paused: on break".
 //    Renders nothing when there is nothing to show.
@@ -54,13 +54,14 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useApp } from "../app-context";
-import { Button, Modal, Segmented, Textarea } from "../ui";
+import { Button, Field, Modal, Textarea } from "../ui";
+import { TimeInput, time12 } from "../pickers";
 import { cn } from "@/lib/cn";
 import { fmtClock } from "@/lib/attendance";
 import { okToGo } from "@/lib/availability";
 import { taskRpc } from "@/lib/tasks-data";
 import {
-  PAUSE_CAUSE_LABEL, PRIORITY_LABEL, PRIORITY_TONE, STATUS_LABEL, STATUS_TONE, allowedActions, fmtDuration, isOverdue, workedSeconds,
+  PAUSE_CAUSE_LABEL, PRIORITY_LABEL, PRIORITY_TONE, STATUS_LABEL, STATUS_TONE, allowedActions, fmtDuration, isOverdue, lateFor, workedSeconds,
   type Actor, type Task, type TaskAction, type TaskPriority, type TaskStatus,
 } from "@/lib/tasks";
 
@@ -140,19 +141,40 @@ export function stoppedWhy(task: Pick<Task, "status" | "blocked_reason" | "pause
   return null;
 }
 
-/** "Due 2:00 PM", "Start at 12:00 PM", or what was missed. */
-export const timeText = (t: { due_is_start: boolean }, missed: boolean, clock: string) =>
-  t.due_is_start ? (missed ? `Late to start, ${clock}` : `Start at ${clock}`) : `${missed ? "Overdue, was due" : "Due"} ${clock}`;
+/** "Start at 12:00 PM, due 2:00 PM", either one alone, or what was missed. Null when it has neither. */
+export function timeText(start: string | null, due: string | null, late: "due" | "start" | null = null): string | null {
+  if (late === "due") return `Overdue, was due ${due}`;
+  const from = start && (late ? `Late to start, ${start}` : `Start at ${start}`);
+  return from && due ? `${from}, due ${due}` : from || (due && `Due ${due}`) || null;
+}
+/** The same, for a task's own times. */
+export const taskTimes = (t: Task, now: number, tz: string) =>
+  timeText(t.start_at && fmtClock(t.start_at, tz), t.due_at && fmtClock(t.due_at, tz), lateFor(t, now));
+/** And for a template's. */
+export const templateTimes = (t: { start_time: string | null; due_time: string | null }) =>
+  timeText(t.start_time && time12(t.start_time.slice(0, 5)), t.due_time && time12(t.due_time.slice(0, 5)));
 
-/** Under a time field in the task forms: what the time means. Shown once there is a time. */
-export function TimeIsFor({ value, onChange }: { value: boolean; onChange: (isStart: boolean) => void }) {
+/** "10:00" and "12:00" from the form fields: the deadline has to come after the start. */
+export const timesBad = (start: string, due: string) => !!start && !!due && due <= start;
+
+/** The two time fields of the task forms. Both are optional. */
+export function TimeFields({ start, due, disabled, onChange }: {
+  start: string; due: string; disabled?: boolean; onChange: (patch: { start?: string; due?: string }) => void;
+}) {
+  const bad = timesBad(start, due);
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-      <span className="text-[12px] text-text-3">
-        {value ? "Counts as late when nobody has started it by then." : "Counts as late when it isn't finished by then."}
-      </span>
-      <Segmented size="sm" value={value ? "start" : "finish"} onChange={(v) => onChange(v === "start")}
-        options={[{ value: "start", label: "Start at" }, { value: "finish", label: "Finish by" }]} />
+    <div className="grid gap-1.5">
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Start at">
+          <TimeInput size="md" allowEmpty placeholder="No time" ariaLabel="Start at" value={start} disabled={disabled} onChange={(v) => onChange({ start: v })} />
+        </Field>
+        <Field label="Finish by">
+          <TimeInput size="md" allowEmpty placeholder="No deadline" ariaLabel="Finish by" value={due} disabled={disabled} onChange={(v) => onChange({ due: v })} />
+        </Field>
+      </div>
+      <p className={cn("text-[11px]", bad ? "text-bad" : "text-text-3")}>
+        {bad ? "The deadline must be after the start time." : "Both optional. It shows as late if nobody has started 5 minutes after the start, or it isn't done by the deadline."}
+      </p>
     </div>
   );
 }
@@ -162,19 +184,19 @@ export function TaskMeta({
 }: { task: Task; now: number; tz?: string; reason?: boolean; className?: string }) {
   const { workspace } = useApp();
   const zone = tz ?? workspace.timezone;
-  const overdue = isOverdue(task, now);
+  const overdue = isOverdue(task, now), times = taskTimes(task, now, zone);
   const worked = workedSeconds(task, now);
   const est = task.est_minutes ? fmtDuration(task.est_minutes * 60) : null;
   const running = task.status === "in_progress" && !!task.session_started_at;
   const why = reason ? stoppedWhy(task) : null;
   const showTime = worked >= 60 || running || !!est;
-  if (!task.due_at && !task.checklist_total && !task.comments && !showTime && !why) return null;
+  if (!times && !task.checklist_total && !task.comments && !showTime && !why) return null;
   return (
     <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-text-3", className)}>
-      {task.due_at && (
-        <span className={cn("flex items-center gap-1 whitespace-nowrap tabular-nums", overdue && "font-medium text-bad")}>
+      {times && (
+        <span className={cn("flex items-center gap-1 tabular-nums", overdue && "font-medium text-bad")}>
           {overdue ? <AlertTriangle size={11} aria-hidden /> : <Clock3 size={11} aria-hidden />}
-          {timeText(task, overdue, fmtClock(task.due_at, zone))}
+          {times}
         </span>
       )}
       {task.checklist_total > 0 && (

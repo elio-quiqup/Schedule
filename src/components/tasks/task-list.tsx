@@ -7,7 +7,7 @@ import { useApp } from "../app-context";
 import { cn } from "@/lib/cn";
 import { fmtClock } from "@/lib/attendance";
 import {
-  fmtDuration, isOverdue, sortTasks, workedSeconds, type Actor, type Task,
+  fmtDuration, lateFor, sortTasks, workedSeconds, type Actor, type Task,
 } from "@/lib/tasks";
 import type { Person, Team } from "@/lib/types";
 import { Avatar, PriorityFlag, StatusChip, TaskActions, focusTask, keepFocus, stoppedWhy } from "./task-bits";
@@ -52,7 +52,7 @@ export function TaskList({
           {g.items.map((t) => {
             const assignee = t.assignee_id ? peopleById.get(t.assignee_id) : null;
             const team = t.team_id ? teamsById.get(t.team_id) : undefined;
-            const overdue = isOverdue(t, now);
+            const late = lateFor(t, now);
             const worked = workedSeconds(t, now);
             const running = t.status === "in_progress" && !!t.session_started_at;
             const why = stoppedWhy(t);
@@ -92,8 +92,18 @@ export function TaskList({
                 </span>
                 <span><StatusChip status={t.status} /></span>
                 <span><PriorityFlag priority={t.priority} always /></span>
-                <span className={cn("flex items-center gap-1 whitespace-nowrap tabular-nums", overdue ? "font-medium text-bad" : !t.due_at && "text-text-3")}>
-                  {overdue && <AlertTriangle size={12} aria-hidden />}{t.due_at && t.due_is_start && "Start "}{fmtClock(t.due_at, tz)}{overdue && (t.due_is_start ? " · late" : " · overdue")}
+                <span className="whitespace-nowrap tabular-nums">
+                  {!t.start_at && !t.due_at && <span className="text-text-3">–</span>}
+                  {t.start_at && (
+                    <span className={cn("flex items-center gap-1", late === "start" && "font-medium text-bad")}>
+                      {late === "start" && <AlertTriangle size={12} aria-hidden />}Start {fmtClock(t.start_at, tz)}{late === "start" && " · late"}
+                    </span>
+                  )}
+                  {t.due_at && (
+                    <span className={cn("flex items-center gap-1", late === "due" ? "font-medium text-bad" : t.start_at && "text-[12px] text-text-3")}>
+                      {late === "due" && <AlertTriangle size={12} aria-hidden />}Due {fmtClock(t.due_at, tz)}{late === "due" && " · late"}
+                    </span>
+                  )}
                 </span>
                 <span className={cn("whitespace-nowrap tabular-nums", running ? "text-accent" : worked < 60 && "text-text-3")}>
                   {worked >= 60 || running

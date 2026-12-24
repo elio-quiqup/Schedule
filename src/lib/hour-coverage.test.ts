@@ -52,11 +52,11 @@ describe("people free per hour", () => {
 
 describe("tasks that take someone off chats and calls", () => {
   const t = (p: Partial<TaskTemplate>) => ({ title: "x", team_id: "cs", offline: true, archived: false, est_minutes: 30, due_time: "10:00:00",
-    repeat_weekdays: [1], repeat_person_ids: [], repeat_from: null, repeat_until: null, due_is_start: false, ...p }) as TaskTemplate;
+    repeat_weekdays: [1], repeat_person_ids: [], repeat_from: null, repeat_until: null, start_time: null, ...p }) as TaskTemplate;
   it("keeps this team's repeating ones, and names those without an estimate", () => {
     const r = offChatTasks([t({}), t({ title: "chat", offline: false }), t({ title: "other", team_id: "em" }), t({ title: "old", archived: true }),
-      t({ title: "OSC", est_minutes: null }), t({ title: "sunday", repeat_weekdays: [0] }), t({ title: "any", due_time: null }), t({ title: "rto", due_is_start: true }), t({ title: "over", repeat_until: "2026-12-20" })], "cs", 1, "2026-12-28");
-    expect(r.timed).toEqual([{ title: "x", minutes: 30, start: 570 }, { title: "any", minutes: 30, start: null }, { title: "rto", minutes: 30, start: 600 }]);
+      t({ title: "OSC", est_minutes: null }), t({ title: "sunday", repeat_weekdays: [0] }), t({ title: "any", due_time: null }), t({ title: "rto", start_time: "10:00:00", due_time: null }), t({ title: "both", start_time: "09:00:00", est_minutes: null }), t({ title: "over", repeat_until: "2026-12-20" })], "cs", 1, "2026-12-28");
+    expect(r.timed).toEqual([{ title: "x", minutes: 30, start: 570 }, { title: "any", minutes: 30, start: null }, { title: "rto", minutes: 30, start: 600 }, { title: "both", minutes: 60, start: 540 }]);
     expect(r.noEstimate).toEqual(["OSC"]);
   });
 });

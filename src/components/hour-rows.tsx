@@ -62,7 +62,7 @@ export function HourRows({ team, days, limit, lead = 0 }: {
     <tr>
       <td colSpan={8 + lead} className="pt-1 text-[12px] text-text-3">
         Based on the minimums above. Breaks are placed where most people are free, so this is the best case.
-        Tasks count from their start time, or just before they are due.
+        Tasks count from their start time, or just before their deadline when they only have that.
         {missing.length > 0 && <span className="text-warn"> Not counted, because they have no time estimate: {missing.join(", ")}.</span>}
       </td>
     </tr>

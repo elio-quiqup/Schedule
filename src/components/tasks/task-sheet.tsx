@@ -13,7 +13,7 @@ import { toast } from "sonner";
 import { AlertTriangle, Pencil, Send, Trash2 } from "lucide-react";
 import { useApp } from "../app-context";
 import { Button, Dot, Empty, Field, Input, Modal, Sheet, Skeleton, Switch, Textarea } from "../ui";
-import { Select, TimeInput } from "../pickers";
+import { Select } from "../pickers";
 import { cn } from "@/lib/cn";
 import { setCached } from "@/lib/cache";
 import { can, type Person } from "@/lib/types";
@@ -22,10 +22,10 @@ import { ago } from "@/lib/integrations";
 import { useWorkspaceData } from "@/lib/use-workspace-data";
 import { taskRpc, useTaskDetail, type TaskDetail } from "@/lib/tasks-data";
 import {
-  PRIORITY_LABEL, PRIORITY_ORDER, describeEvent, fmtDuration, isOverdue, workedSeconds,
+  PRIORITY_LABEL, PRIORITY_ORDER, describeEvent, fmtDuration, isOverdue, lateFor, workedSeconds,
   type Actor, type Task, type TaskEvent, type TaskPriority,
 } from "@/lib/tasks";
-import { Avatar, PriorityFlag, StatusChip, TaskActions, TimeIsFor, focusTasksHome, keepFocus, personName, timeText, useNow } from "./task-bits";
+import { Avatar, PriorityFlag, StatusChip, TaskActions, TimeFields, focusTasksHome, keepFocus, personName, taskTimes, timesBad, useNow } from "./task-bits";
 
 const SOURCE_TEXT: Record<Task["source"], string> = {
   quick: "Assigned from a template",
@@ -212,7 +212,7 @@ function StateLine({
         )}
         {isOverdue(task, now) && (
           <p className="mt-1 flex items-center gap-1 text-[12px] font-medium text-bad">
-            <AlertTriangle size={12} aria-hidden /> {timeText(task, true, fmtClock(task.due_at, tz))}
+            <AlertTriangle size={12} aria-hidden /> {taskTimes(task, now, tz)}
           </p>
         )}
       </div>
@@ -372,7 +372,7 @@ function PeopleSection({
 }
 
 // ── Details ──
-type EditDraft = { title: string; details: string; priority: TaskPriority; due: string; est: string; offline: boolean; isStart: boolean };
+type EditDraft = { title: string; details: string; priority: TaskPriority; start: string; due: string; est: string; offline: boolean };
 
 function DetailsSection({
   task, now, tz, team, canEdit, onTask,
@@ -386,13 +386,13 @@ function DetailsSection({
   if (edit) {
     const est = edit.est.trim() === "" ? null : Number(edit.est);
     const estBad = est !== null && (!Number.isInteger(est) || est <= 0);
-    const ready = edit.title.trim().length > 0 && !estBad;
+    const ready = edit.title.trim().length > 0 && !estBad && !timesBad(edit.start, edit.due);
     const save = async () => {
       if (!ready || saving) return;
       setSaving(true);
       const r = await taskRpc<Task>("task_update", {
         p_id: task.id, p_title: edit.title.trim(), p_details: edit.details.trim() || null,
-        p_priority: edit.priority, p_due_time: edit.due || null, p_est_minutes: est, p_offline: edit.offline, p_due_is_start: edit.isStart,
+        p_priority: edit.priority, p_due_time: edit.due || null, p_est_minutes: est, p_offline: edit.offline, p_start_time: edit.start || null,
       });
       setSaving(false);
       if (!r.ok) { toast.error("Couldn't save the task", { description: r.error }); return; }
@@ -409,14 +409,10 @@ function DetailsSection({
             <Textarea value={edit.details} rows={3} disabled={saving} placeholder="What to do, and anything worth knowing"
               onChange={(e) => setEdit({ ...edit, details: e.target.value })} />
           </Field>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 gap-3">
             <Field label="Priority">
               <Select ariaLabel="Priority" value={edit.priority} options={PRIORITY_OPTIONS}
                 onChange={(v) => setEdit({ ...edit, priority: v as TaskPriority })} />
-            </Field>
-            <Field label="Time">
-              <TimeInput size="md" allowEmpty value={edit.due} disabled={saving} ariaLabel="Time" placeholder="None"
-                onChange={(v) => setEdit({ ...edit, due: v })} />
             </Field>
             <Field label="Estimate, minutes">
               <Input type="number" inputMode="numeric" min={1} step={1} value={edit.est} disabled={saving} placeholder="None"
@@ -424,8 +420,8 @@ function DetailsSection({
                 onChange={(e) => setEdit({ ...edit, est: e.target.value })} />
             </Field>
           </div>
-          {edit.due && <TimeIsFor value={edit.isStart} onChange={(isStart) => setEdit({ ...edit, isStart })} />}
           {estBad && <p className="-mt-1 text-[11px] text-bad">The estimate is a whole number of minutes, or leave it empty.</p>}
+          <TimeFields start={edit.start} due={edit.due} disabled={saving} onChange={(p) => setEdit({ ...edit, ...p })} />
           <label className="flex items-center justify-between gap-4 rounded-xl bg-surface-2 px-4 py-3">
             <span>
               <span className="block text-[13px] font-medium">Takes them off chats and calls</span>
@@ -444,13 +440,13 @@ function DetailsSection({
 
   const worked = workedSeconds(task, now);
   const running = task.status === "in_progress" && !!task.session_started_at;
-  const overdue = isOverdue(task, now);
+  const late = lateFor(task, now);
   return (
     <Section title="Details"
       aside={canEdit && (
         <Button size="sm" variant="ghost" onClick={() => setEdit({
           title: task.title, details: task.details ?? "", priority: task.priority,
-          due: hhmmIn(task.due_at, tz), est: task.est_minutes ? String(task.est_minutes) : "", offline: task.offline, isStart: task.due_is_start,
+          start: hhmmIn(task.start_at, tz), due: hhmmIn(task.due_at, tz), est: task.est_minutes ? String(task.est_minutes) : "", offline: task.offline,
         })}>
           <Pencil size={13} aria-hidden /> Edit
         </Button>
@@ -464,9 +460,13 @@ function DetailsSection({
         </dd>
         <dt className="text-text-3">Priority</dt>
         <dd><PriorityFlag priority={task.priority} always className="text-[13px]" /></dd>
-        <dt className="text-text-3">{task.due_is_start ? "Start at" : "Due"}</dt>
-        <dd className={cn("tabular-nums", overdue && "font-medium text-bad")}>
-          {task.due_at ? <>{fmtClock(task.due_at, tz)}{overdue && (task.due_is_start ? " · not started" : " · overdue")}</> : <span className="text-text-3">No time set</span>}
+        <dt className="text-text-3">Start at</dt>
+        <dd className={cn("tabular-nums", late === "start" && "font-medium text-bad")}>
+          {task.start_at ? <>{fmtClock(task.start_at, tz)}{late === "start" && " · not started"}</> : <span className="text-text-3">No time set</span>}
+        </dd>
+        <dt className="text-text-3">Deadline</dt>
+        <dd className={cn("tabular-nums", late === "due" && "font-medium text-bad")}>
+          {task.due_at ? <>{fmtClock(task.due_at, tz)}{late === "due" && " · overdue"}</> : <span className="text-text-3">None</span>}
         </dd>
         <dt className="text-text-3">Estimate</dt>
         <dd className="tabular-nums">{task.est_minutes ? fmtDuration(task.est_minutes * 60) : <span className="text-text-3">None</span>}</dd>

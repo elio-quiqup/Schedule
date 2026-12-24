@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import {
   BOARD_STATUSES, PRIORITY_ORDER, STATUS_LABEL, allowedActions, canDrop, currentTaskFor, describeEvent, filterTasks,
-  fmtDuration, groupByStatus, isOverdue, nextStatus, planAssign, rankAgents, recursOn, sortTasks, workedSeconds,
+  fmtDuration, groupByStatus, isOverdue, lateFor, nextStatus, planAssign, rankAgents, recursOn, sortTasks, workedSeconds,
   type Actor, type Task, type TaskAction, type TaskPresence, type TaskStatus, type TaskTemplate,
 } from "./tasks";
 
@@ -15,7 +15,7 @@ const task = (over: Partial<Task> = {}): Task => ({
   assignee_id: "ahmad", status: "todo", priority: "normal", due_at: null, est_minutes: null, blocked_reason: null,
   pause_cause: null, checklist: [], skill_ids: [], source: "quick", status_since: iso(5), started_at: null,
   completed_at: null, completed_by: null, created_by: "elio", created_at: iso(60), updated_at: iso(5),
-  assistants: [], worked_seconds: 0, session_started_at: null, comments: 0, checklist_done: 0, checklist_total: 0, offline: true, due_is_start: false, ...over,
+  assistants: [], worked_seconds: 0, session_started_at: null, comments: 0, checklist_done: 0, checklist_total: 0, offline: true, start_at: null, ...over,
 });
 const manager: Actor = { id: "elio", manage: true, teamId: null };
 const assignee: Actor = { id: "ahmad", manage: false, teamId: CS };
@@ -257,10 +257,16 @@ describe("time", () => {
     expect(isOverdue(task({ due_at: iso(1), status: "cancelled" }), now)).toBe(false);
   });
   it("a start time is missed when nobody started within 5 minutes, however long the work takes", () => {
-    const start = (min: number, over: Partial<Task> = {}) => isOverdue(task({ due_at: iso(min), due_is_start: true, ...over }), now);
+    const start = (min: number, over: Partial<Task> = {}) => isOverdue(task({ start_at: iso(min), ...over }), now);
     expect([start(4), start(6), start(6, { status: "blocked" })]).toEqual([false, true, true]);
     expect(start(120, { status: "in_progress", started_at: iso(119) })).toBe(false);
     expect(start(120, { status: "paused", started_at: iso(119) })).toBe(false);
+  });
+  it("with a start and a deadline, says which one was missed; the deadline wins", () => {
+    const late = (s: number, d: number, over: Partial<Task> = {}) => lateFor(task({ start_at: iso(s), due_at: iso(d), ...over }), now);
+    expect([late(-60, -120), late(10, -60), late(120, 10)]).toEqual([null, "start", "due"]);
+    expect(late(120, -10, { status: "in_progress", started_at: iso(100) })).toBeNull();
+    expect(late(120, 10, { status: "in_progress", started_at: iso(119) })).toBe("due");
   });
 });
 
@@ -287,7 +293,7 @@ describe("recursOn", () => {
   const tpl = (over: Partial<TaskTemplate> = {}): TaskTemplate => ({
     id: "tpl", workspace_id: "ws", team_id: CS, title: "Morning check", instructions: null, priority: "normal", due_time: null,
     est_minutes: null, checklist: [], skill_ids: [], repeat_weekdays: [1, 3], repeat_person_ids: [], repeat_from: null,
-    repeat_until: null, sort: 0, archived: false, offline: true, due_is_start: false, ...over,
+    repeat_until: null, sort: 0, archived: false, offline: true, start_time: null, ...over,
   });
   it("follows the weekdays (0 = Sunday)", () => {
     expect(recursOn(tpl(), "2026-12-14")).toBe(true);  // Monday

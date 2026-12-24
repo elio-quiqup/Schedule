@@ -82,11 +82,12 @@ export function offChatTasks(templates: TaskTemplate[], team: string, weekday: n
   for (const t of templates) {
     if (t.archived || !t.offline || t.team_id !== team || !t.repeat_weekdays.includes(weekday)) continue;
     if (date && ((t.repeat_from && date < t.repeat_from) || (t.repeat_until && date > t.repeat_until))) continue;
-    if (!t.est_minutes) { noEstimate.push(t.title); continue; }
-    const time = t.due_time ? toMin(t.due_time) : null;
-    const start = time == null || t.due_is_start ? time : time - t.est_minutes; // a due time: just before it
+    const from = t.start_time ? toMin(t.start_time) : null, due = t.due_time ? toMin(t.due_time) : null;
+    const minutes = t.est_minutes || (from != null && due != null ? due - from : 0);
+    if (!minutes) { noEstimate.push(t.title); continue; }
+    const start = from ?? (due != null ? due - minutes : null); // only a deadline: just before it
     // Each person it repeats for gets their own copy.
-    for (let i = 0; i < Math.max(1, t.repeat_person_ids.length); i++) timed.push({ title: t.title, minutes: t.est_minutes, start });
+    for (let i = 0; i < Math.max(1, t.repeat_person_ids.length); i++) timed.push({ title: t.title, minutes, start });
   }
   return { timed, noEstimate };
 }

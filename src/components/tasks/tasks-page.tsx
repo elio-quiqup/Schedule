@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { useApp } from "../app-context";
 import { Button, Empty, Field, Input, Modal, Segmented, Sheet, Skeleton, Switch, Textarea } from "../ui";
-import { DatePicker, Select, TimeInput } from "../pickers";
+import { DatePicker, Select } from "../pickers";
 import { cn } from "@/lib/cn";
 import { can, type Person, type Team } from "@/lib/types";
 import { iso } from "@/lib/time";
@@ -27,7 +27,7 @@ import { taskRpc, useTaskBacklog, useTasks, useTasksLive } from "@/lib/tasks-dat
 import {
   BOARD_STATUSES, PRIORITY_LABEL, PRIORITY_ORDER, STATUS_LABEL, filterTasks, type Actor, type Task, type TaskPriority, type TaskStatus,
 } from "@/lib/tasks";
-import { Avatar, StatusChip, TimeIsFor, useNow } from "./task-bits";
+import { Avatar, StatusChip, TimeFields, timesBad, useNow } from "./task-bits";
 import { TaskBoard, useFreshTasks } from "./task-board";
 import { TaskList } from "./task-list";
 import { MyTasks } from "./my-tasks";
@@ -344,7 +344,7 @@ function OneOffSheet({ onClose, date, team, people, teams, shownDate }: {
 }) {
   const { workspace } = useApp();
   const [d, setD] = useState({
-    title: "", details: "", date, team, assignee: "", priority: "normal" as TaskPriority, due: "", est: "", steps: "", offline: true, isStart: false,
+    title: "", details: "", date, team, assignee: "", priority: "normal" as TaskPriority, start: "", due: "", est: "", steps: "", offline: true,
   });
   const [saving, setSaving] = useState(false);
   const set = (patch: Partial<typeof d>) => setD((cur) => ({ ...cur, ...patch }));
@@ -357,11 +357,12 @@ function OneOffSheet({ onClose, date, team, people, teams, shownDate }: {
     if (!d.assignee && !d.team) { toast.error("Pick a team for an open task"); return; }
     const est = d.est.trim() ? Number(d.est) : null;
     if (est !== null && (!Number.isInteger(est) || est <= 0)) { toast.error("The estimate must be a whole number of minutes"); return; }
+    if (timesBad(d.start, d.due)) { toast.error("The deadline must be after the start time"); return; }
     setSaving(true);
     const r = await taskRpc<string>("task_create", {
       p_ws: workspace.id, p_team: d.team || null, p_date: d.date, p_title: d.title.trim(), p_details: d.details.trim() || null,
       p_assignee: d.assignee || null, p_priority: d.priority, p_due_time: d.due || null, p_est_minutes: est,
-      p_checklist: d.steps.split("\n").map((s) => s.trim()).filter(Boolean), p_assistants: [], p_offline: d.offline, p_due_is_start: d.isStart,
+      p_checklist: d.steps.split("\n").map((s) => s.trim()).filter(Boolean), p_assistants: [], p_offline: d.offline, p_start_time: d.start || null,
     });
     setSaving(false);
     if (!r.ok) { toast.error("Couldn't add the task", { description: r.error }); return; }
@@ -405,15 +406,10 @@ function OneOffSheet({ onClose, date, team, people, teams, shownDate }: {
               options={[...PRIORITY_ORDER].reverse().map((p) => ({ value: p, label: PRIORITY_LABEL[p] }))} />
           </Field>
         </div>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Time" hint="Optional.">
-            <TimeInput size="md" allowEmpty value={d.due} onChange={(v) => set({ due: v })} ariaLabel="Time" />
-          </Field>
-          <Field label="Estimate (minutes)" hint="Optional.">
-            <Input type="number" min={1} step={5} inputMode="numeric" value={d.est} onChange={(e) => set({ est: e.target.value })} placeholder="30" />
-          </Field>
-        </div>
-        {d.due && <TimeIsFor value={d.isStart} onChange={(isStart) => set({ isStart })} />}
+        <TimeFields start={d.start} due={d.due} onChange={set} />
+        <Field label="Estimate (minutes)" hint="Optional.">
+          <Input type="number" min={1} step={5} inputMode="numeric" value={d.est} onChange={(e) => set({ est: e.target.value })} placeholder="30" />
+        </Field>
         <Field label="Steps" hint="Optional. One step per line; they become a checklist on the task.">
           <Textarea value={d.steps} onChange={(e) => set({ steps: e.target.value })} rows={4} placeholder={"Check the returns sheet\nCall each customer\nLog the outcome"} />
         </Field>
@@ -458,7 +454,7 @@ function CopyDayDialog({ onClose, to, team: startTeam, teams, orphan }: {
 
   return (
     <Modal open onOpenChange={(v) => !v && !saving && onClose()} title={`Copy tasks to ${dayLabel(to)}`}
-      description="Each task is copied as To do with the same person, steps and due time. Tasks already there are skipped, and removed tasks are left out."
+      description="Each task is copied as To do with the same person, steps and times. Tasks already there are skipped, and removed tasks are left out."
       footer={<><Button variant="ghost" disabled={saving} onClick={onClose}>Cancel</Button>
         <Button variant="primary" loading={saving} disabled={same || count === 0} onClick={copy}>{count ? `Copy ${count} ${count === 1 ? "task" : "tasks"}` : "Copy tasks"}</Button></>}>
       <div className="grid grid-cols-2 gap-3">

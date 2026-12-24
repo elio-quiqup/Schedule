@@ -9,10 +9,10 @@ import { useApp } from "../app-context";
 import { Button, HeadHint, Segmented, Skeleton } from "../ui";
 
 const H = {
-  onTime: "Finished by its due time, or started within 5 minutes of its start time. Tasks with no time aren't in the %.",
+  onTime: "Started within 5 minutes of its start time and finished by its deadline, whichever it has. Tasks with neither, or ticked off without pressing Start and with no deadline, aren't in the %.",
   unfinished: "Not done by the end of its day, so today's open tasks count from tomorrow.",
   spent: "The task's timer only: it stops on pause, break, meeting and check-out. A task handed over counts each person's share.",
-  late: "Finished after its due time or started after its start time, or still waiting once that time passed.",
+  late: "Started or finished late, or still waiting once that time passed.",
 };
 import { Pagination } from "../pagination";
 import { useWorkspaceData } from "@/lib/use-workspace-data";
@@ -22,7 +22,7 @@ import { download, downloadXlsx, toCsv } from "@/lib/attendance-report";
 import { useTaskReport, useTaskTemplates, useTasksLive } from "@/lib/tasks-data";
 import { STATUS_LABEL, STATUS_TONE } from "@/lib/tasks";
 import {
-  blockSec, blockTable, byPerson, byTemplate, isDone, onTime, personTable, taskTable, templateTable, unfinished,
+  blockSec, blockTable, byPerson, byTemplate, isDone, keptTime, onTime, personTable, taskTable, templateTable, timed, unfinished,
   type TaskReport,
 } from "@/lib/task-report";
 import { Chip, Num, Tile, type ReportFrame } from "./reports-page";
@@ -71,7 +71,7 @@ export function TaskReportView({ from, to, team, today, header }: ReportFrame) {
 
   const tot = useMemo(() => {
     const t = shown.tasks;
-    const done = t.filter(isDone).length, withDue = t.filter((k) => isDone(k) && k.due_at).length;
+    const done = t.filter(isDone).length, withDue = t.filter(timed).length;
     return {
       n: t.length, done, withDue, onTime: t.filter(onTime).length, unfinished: t.filter((k) => unfinished(k, today)).length,
       spent: t.reduce((a, k) => a + k.spent_sec, 0), blocks: shown.blocks.length, stillBlocked: shown.blocks.filter((b) => !b.ended_at).length,
@@ -110,7 +110,7 @@ export function TaskReportView({ from, to, team, today, header }: ReportFrame) {
   const pc = "grid-cols-[1.5fr_1fr_0.8fr_0.8fr_0.9fr_0.9fr_0.9fr_0.9fr_0.8fr_0.8fr]";
   const gc = "grid-cols-[2fr_0.8fr_0.8fr_0.8fr_1fr_1fr_0.8fr]";
   const bc = "grid-cols-[1.8fr_1.2fr_2fr_1fr_1fr_0.9fr]";
-  const tc = "grid-cols-[0.8fr_1.8fr_0.9fr_1.1fr_1.1fr_1.1fr_0.8fr_0.7fr]";
+  const tc = "grid-cols-[0.8fr_1.7fr_0.8fr_0.9fr_0.9fr_0.75fr_0.75fr_0.75fr_0.75fr_0.75fr]";
 
   return (
     <div className="px-6 pb-12 pt-5">
@@ -128,7 +128,7 @@ export function TaskReportView({ from, to, team, today, header }: ReportFrame) {
       {loading ? <Skeleton className="mt-4 h-24" /> : (
         <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-5">
           <Tile label="Tasks" value={String(tot.n)} sub={`${tot.done} done (${pct(tot.n ? tot.done / tot.n : null)})`} />
-          <Tile label="Done on time" value={pct(tot.withDue ? tot.onTime / tot.withDue : null)} sub={tot.withDue ? `${tot.onTime} of ${tot.withDue} done with a time` : "No done tasks had a time"} />
+          <Tile label="Done on time" value={pct(tot.withDue ? tot.onTime / tot.withDue : null)} sub={tot.withDue ? `${tot.onTime} of ${tot.withDue} that can be checked` : "None can be checked yet"} />
           <Tile label="Unfinished" value={String(tot.unfinished)} sub="Not done by the end of their day" tone={tot.unfinished ? "warn" : undefined} />
           <Tile label="Time spent" value={secs(tot.spent)} sub={tot.done ? `${secs(shown.tasks.filter(isDone).reduce((a, k) => a + k.spent_sec, 0) / tot.done)} per done task` : "On the task timers"} />
           <Tile label="Blocked" value={String(tot.blocks)} sub={`${tot.stillBlocked} still blocked`} tone={tot.stillBlocked ? "warn" : undefined} />
@@ -212,7 +212,7 @@ export function TaskReportView({ from, to, team, today, header }: ReportFrame) {
         ) : (
           tasks.length === 0 ? <p className="p-10 text-center text-[13px] text-text-3">{person ? `No tasks for ${name(person)} in this period.` : "No tasks in this period."}</p> : <>
             <div className={cn("grid min-w-[980px] border-b border-line px-4 py-2.5 text-[11px] font-medium text-text-3", tc)}>
-              <span>Date</span><span>Task</span><span>Status</span><span>Assignee</span><span>Assisting</span><span>Time</span><span>Finished</span><span><HeadHint hint={H.spent}>Time spent</HeadHint></span>
+              <span>Date</span><span>Task</span><span>Status</span><span>Assignee</span><span>Assisting</span><span>Start at</span><span>Due</span><span>Started</span><span>Finished</span><span><HeadHint hint={H.spent}>Time spent</HeadHint></span>
             </div>
             {tasks.slice((page - 1) * pageSize, page * pageSize).map((t) => (
               <div key={t.id} className={cn("grid min-w-[980px] items-center border-b border-line px-4 py-2 text-[13px] last:border-b-0", tc)}>
@@ -224,9 +224,11 @@ export function TaskReportView({ from, to, team, today, header }: ReportFrame) {
                 <span><span className={cn("whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] font-medium", STATUS_TONE[t.status].chip)}>{STATUS_LABEL[t.status]}</span></span>
                 <span className="truncate">{t.assignee_id ? name(t.assignee_id) : <span className="text-text-3">Open task</span>}</span>
                 <span className="truncate text-text-2">{t.assistant_ids.length ? t.assistant_ids.map(name).join(", ") : "–"}</span>
-                <span className="whitespace-nowrap tabular-nums text-text-2">{t.due_at ? `${t.due_is_start ? "Start " : ""}${fmtClock(t.due_at, tz)}` : "–"}</span>
+                <span className="tabular-nums text-text-2">{t.start_at ? fmtClock(t.start_at, tz) : "–"}</span>
+                <span className="tabular-nums text-text-2">{t.due_at ? fmtClock(t.due_at, tz) : "–"}</span>
+                <span className={cn("tabular-nums", t.start_at && keptTime({ ...t, due_at: null }, 0) === false && "text-warn")}>{t.started_at ? fmtClock(t.started_at, tz) : "–"}</span>
                 <span className="tabular-nums">
-                  {t.completed_at ? <span className={cn(t.due_at && !onTime(t) && "text-warn")} title={t.due_is_start && t.started_at ? `Started ${fmtClock(t.started_at, tz)}` : undefined}>{fmtClock(t.completed_at, tz)}</span> : "–"}
+                  {t.completed_at ? <span className={cn(keptTime({ ...t, start_at: null }, 0) === false && "text-warn")}>{fmtClock(t.completed_at, tz)}</span> : "–"}
                 </span>
                 <span className="tabular-nums">{t.spent_sec ? secs(t.spent_sec) : "–"}</span>
               </div>
