@@ -6,12 +6,12 @@
 //  - Time spent: the task's timer only (runs while in progress; stops on pause, break, meeting, check-out).
 import { fmtClock, todayIn } from "./attendance";
 import type { Cell, Table } from "./attendance-report";
-import { STATUS_LABEL, type TaskPriority, type TaskStatus } from "./tasks";
+import { START_GRACE_MS, STATUS_LABEL, type TaskPriority, type TaskStatus } from "./tasks";
 
 export type ReportTask = {
   id: string; date: string; title: string; team_id: string | null; template_id: string | null;
   assignee_id: string | null; status: TaskStatus; priority: TaskPriority; source: string;
-  due_at: string | null; est_minutes: number | null; blocked_reason: string | null;
+  due_at: string | null; /** due_at is when to start it. */ due_is_start: boolean; est_minutes: number | null; blocked_reason: string | null;
   started_at: string | null; completed_at: string | null; completed_by: string | null;
   assistant_ids: string[]; spent_sec: number; spent_by: Record<string, number>; times_blocked: number;
 };
@@ -19,12 +19,17 @@ export type ReportBlock = { task_id: string; person_id: string | null; by: strin
 export type TaskReport = { tasks: ReportTask[]; blocks: ReportBlock[] };
 
 export const isDone = (t: ReportTask) => t.status === "done";
-export const onTime = (t: ReportTask) => isDone(t) && !!t.due_at && !!t.completed_at && t.completed_at <= t.due_at;
+/** Finished after its due time, or started (finished, if the timer was never used) after its start time. */
+function missed(t: ReportTask): boolean {
+  const at = t.due_is_start ? t.started_at ?? t.completed_at : t.completed_at;
+  return !!t.due_at && !!at && Date.parse(at) > Date.parse(t.due_at) + (t.due_is_start ? START_GRACE_MS : 0);
+}
+export const onTime = (t: ReportTask) => isDone(t) && !!t.due_at && !!t.completed_at && !missed(t);
 export const unfinished = (t: ReportTask, today: string) => !isDone(t) && t.date < today;
 export function ranLate(t: ReportTask, nowMs: number): boolean {
   if (!t.due_at) return false;
-  if (isDone(t)) return !!t.completed_at && t.completed_at > t.due_at;
-  return Date.parse(t.due_at) < nowMs;
+  if (isDone(t) || (t.due_is_start && t.started_at)) return missed(t);
+  return Date.parse(t.due_at) + (t.due_is_start ? START_GRACE_MS : 0) < nowMs;
 }
 const avg = (sum: number, n: number) => (n ? sum / n : null);
 
@@ -136,13 +141,13 @@ export function taskTable(tasks: ReportTask[], name: (id: string) => string, tea
   const when = (s: string | null) => (s ? `${todayIn(tz, new Date(s))} ${fmtClock(s, tz)}` : "");
   return {
     name: "All tasks",
-    header: ["Date", "Task", "Status", "Assignee", "Assisting", "Team", "Template", "Priority", "Due", "Started", "Finished",
+    header: ["Date", "Task", "Status", "Assignee", "Assisting", "Team", "Template", "Priority", "Time", "Time is for", "Started", "Finished",
       "Time spent (min)", "Estimate (min)", "On time", "Blocked reason"],
-    widths: [11, 30, 11, 20, 24, 14, 24, 9, 9, 18, 18, 11, 11, 9, 30],
+    widths: [11, 30, 11, 20, 24, 14, 24, 9, 9, 11, 18, 18, 11, 11, 9, 30],
     rows: tasks.map((k): Cell[] => [
       k.date, k.title, STATUS_LABEL[k.status], k.assignee_id ? name(k.assignee_id) : "Open task",
       k.assistant_ids.map(name).join(", "), teamName(k.team_id), k.template_id ? template(k.template_id) : "",
-      k.priority[0].toUpperCase() + k.priority.slice(1), t(k.due_at), when(k.started_at), when(k.completed_at),
+      k.priority[0].toUpperCase() + k.priority.slice(1), t(k.due_at), !k.due_at ? "" : k.due_is_start ? "Start" : "Finish", when(k.started_at), when(k.completed_at),
       mins(k.spent_sec), k.est_minutes, !isDone(k) || !k.due_at ? "" : onTime(k) ? "Yes" : "No",
       k.status === "blocked" || k.status === "not_done" ? (k.blocked_reason ?? "") : "",
     ]),

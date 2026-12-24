@@ -15,6 +15,8 @@ export type Task = {
   blocked_reason: string | null; pause_cause: PauseCause | null; checklist: ChecklistItem[]; skill_ids: string[];
   /** Takes the person off chats and calls, so starting it can warn when few teammates are left. */
   offline: boolean;
+  /** due_at is when to start it, not when it must be done. */
+  due_is_start: boolean;
   source: "quick" | "recurring" | "copy" | "one_off";
   status_since: string; started_at: string | null; completed_at: string | null; completed_by: string | null;
   created_by: string | null; created_at: string; updated_at: string;
@@ -30,6 +32,8 @@ export type TaskTemplate = {
   /** 0 = Sunday … 6 = Saturday. Empty = does not repeat. */
   repeat_weekdays: number[]; repeat_person_ids: string[]; repeat_from: string | null; repeat_until: string | null;
   sort: number; archived: boolean; offline: boolean;
+  /** due_time is when to start it, not when it must be done. */
+  due_is_start: boolean;
 };
 export type TaskSkill = { id: string; workspace_id: string; name: string; color: string; sort: number; archived: boolean };
 /** working: true/false from the published schedule, null when nothing is published for that day. */
@@ -182,9 +186,13 @@ export function filterTasks(tasks: Task[], f: TaskFilter): Task[] {
 
 const ms = (iso: string) => new Date(iso).getTime();
 
-/** Past its due time and still open. */
+/** A start time counts as kept up to this long after it, the same as checking in for a shift. */
+export const START_GRACE_MS = 5 * 60_000;
+
+/** Still open past its due time, or not started by its start time. */
 export function isOverdue(task: Task, now: number): boolean {
-  return !!task.due_at && task.status !== "done" && task.status !== "not_done" && task.status !== "cancelled" && now > ms(task.due_at);
+  if (!task.due_at || task.status === "done" || task.status === "not_done" || task.status === "cancelled") return false;
+  return task.due_is_start ? !task.started_at && now > ms(task.due_at) + START_GRACE_MS : now > ms(task.due_at);
 }
 
 /** In progress first, then overdue, then by priority, due time (none last) and title. Returns a new array. */

@@ -12,7 +12,7 @@ import {
 import type { Person, Team } from "@/lib/types";
 import { Avatar, PriorityFlag, StatusChip, TaskActions, focusTask, keepFocus, stoppedWhy } from "./task-bits";
 
-const COLS = "min-w-[1120px] grid-cols-[2.4fr_1.3fr_1fr_0.9fr_0.8fr_0.8fr_1fr_168px]";
+const COLS = "min-w-[1160px] grid-cols-[minmax(0,2.4fr)_minmax(0,1.3fr)_minmax(0,1.1fr)_0.9fr_0.75fr_156px_1fr_168px]";
 
 export function TaskList({
   tasks, people, teams, actor, now, onOpen, onChanged, groupBy = "team",
@@ -39,13 +39,13 @@ export function TaskList({
 
   return (
     <div className="mt-3 overflow-x-auto rounded-2xl border border-line bg-surface">
-      <div className={cn("grid border-b border-line px-4 py-2.5 text-[11px] font-medium text-text-3", COLS)}>
-        <span>Task</span><span>Assigned to</span><span>Team</span><span>Status</span><span>Priority</span><span>Due</span><span>Time spent</span><span />
+      <div className={cn("grid gap-x-3 border-b border-line px-4 py-2.5 text-[11px] font-medium text-text-3", COLS)}>
+        <span>Task</span><span>Assigned to</span><span>Team</span><span>Status</span><span>Priority</span><span>Time</span><span>Time spent</span><span />
       </div>
       {groups.map((g) => (
         <div key={g.id || "none"}>
           {groupBy === "team" && (
-            <div className="flex min-w-[1120px] items-center gap-2 border-b border-line bg-surface-2/60 px-4 py-1.5 text-[12px] font-semibold">
+            <div className="flex min-w-[1160px] items-center gap-2 border-b border-line bg-surface-2/60 px-4 py-1.5 text-[12px] font-semibold">
               <span className="size-2 rounded-full" style={{ background: g.color }} />{g.name}<span className="font-normal text-text-3">{g.items.length}</span>
             </div>
           )}
@@ -93,7 +93,7 @@ export function TaskList({
                 <span><StatusChip status={t.status} /></span>
                 <span><PriorityFlag priority={t.priority} always /></span>
                 <span className={cn("flex items-center gap-1 whitespace-nowrap tabular-nums", overdue ? "font-medium text-bad" : !t.due_at && "text-text-3")}>
-                  {overdue && <AlertTriangle size={12} aria-hidden />}{fmtClock(t.due_at, tz)}{overdue && " · overdue"}
+                  {overdue && <AlertTriangle size={12} aria-hidden />}{t.due_at && t.due_is_start && "Start "}{fmtClock(t.due_at, tz)}{overdue && (t.due_is_start ? " · late" : " · overdue")}
                 </span>
                 <span className={cn("whitespace-nowrap tabular-nums", running ? "text-accent" : worked < 60 && "text-text-3")}>
                   {worked >= 60 || running

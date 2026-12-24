@@ -13,7 +13,7 @@ import { Archive, ArchiveRestore, ArrowDown, ArrowUp, CalendarDays, Check, Plus,
 import { useApp } from "../app-context";
 import { Button, Card, ColorPicker, Empty, Field, Input, SWATCHES, Segmented, Sheet, Skeleton, Switch, Textarea } from "../ui";
 import { DatePicker, Select, TimeInput, time12 } from "../pickers";
-import { Avatar, PriorityFlag } from "./task-bits";
+import { Avatar, PriorityFlag, TimeIsFor, timeText } from "./task-bits";
 import { alpha } from "../schedule/logic";
 import { cn } from "@/lib/cn";
 import { setCached } from "@/lib/cache";
@@ -57,17 +57,17 @@ function repeatSummary(weekdays: number[], names: string[], from: string | null,
 
 type Draft = {
   id: string | null; archived: boolean; team_id: string; title: string; instructions: string; priority: TaskPriority;
-  due_time: string; est: string; checklist: string[]; skill_ids: string[]; offline: boolean;
+  due_time: string; est: string; checklist: string[]; skill_ids: string[]; offline: boolean; isStart: boolean;
   weekdays: number[]; who: "people" | "open"; person_ids: string[]; from: string; until: string;
 };
 const blank = (team_id: string): Draft => ({
   id: null, archived: false, team_id, title: "", instructions: "", priority: "normal", due_time: "", est: "", checklist: [],
-  skill_ids: [], offline: true, weekdays: [], who: "people", person_ids: [], from: "", until: "",
+  skill_ids: [], offline: true, isStart: false, weekdays: [], who: "people", person_ids: [], from: "", until: "",
 });
 const draftOf = (t: TaskTemplate): Draft => ({
   id: t.id, archived: t.archived, team_id: t.team_id, title: t.title, instructions: t.instructions ?? "", priority: t.priority,
   due_time: t.due_time ? t.due_time.slice(0, 5) : "", est: t.est_minutes ? String(t.est_minutes) : "", checklist: [...t.checklist],
-  skill_ids: [...t.skill_ids], offline: t.offline, weekdays: [...t.repeat_weekdays], who: t.repeat_weekdays.length && !t.repeat_person_ids.length ? "open" : "people",
+  skill_ids: [...t.skill_ids], offline: t.offline, isStart: t.due_is_start, weekdays: [...t.repeat_weekdays], who: t.repeat_weekdays.length && !t.repeat_person_ids.length ? "open" : "people",
   person_ids: [...t.repeat_person_ids], from: t.repeat_from ?? "", until: t.repeat_until ?? "",
 });
 
@@ -145,7 +145,7 @@ function TemplatesCard({ ws, teams, people, skills, ready }: { ws: string; teams
 
   const names = (ids: string[]) => ids.map((id) => peopleById.get(id)?.display_name).filter((n): n is string => !!n);
   const line = (t: TaskTemplate) => [
-    t.due_time ? `Due ${time12(t.due_time.slice(0, 5))}` : null,
+    t.due_time ? timeText(t, false, time12(t.due_time.slice(0, 5))) : null,
     t.est_minutes ? fmtDuration(t.est_minutes * 60) : null,
     t.checklist.length ? plural(t.checklist.length, "step") : null,
     ...t.skill_ids.map((id) => skillById.get(id)?.name),
@@ -180,7 +180,7 @@ function TemplatesCard({ ws, teams, people, skills, ready }: { ws: string; teams
       // The database refuses people who are no longer active here, so they are dropped.
       p_repeat_person_ids: repeats && edit.who === "people" ? edit.person_ids.filter((id) => peopleById.has(id)) : [],
       p_repeat_from: repeats ? edit.from || null : null, p_repeat_until: repeats ? edit.until || null : null,
-      p_offline: edit.offline,
+      p_offline: edit.offline, p_due_is_start: edit.isStart,
     });
     setSaving(false);
     if (!r.ok) { toast.error("Couldn't save the template", { description: r.error }); return; }
@@ -322,13 +322,14 @@ function Editor({ d, set, teams, people, skills, onSubmit }: {
         <Field label="Priority">
           <Select value={d.priority} onChange={(v) => patch({ priority: v as TaskPriority })} options={PRIORITIES.map((p) => ({ value: p, label: PRIORITY_LABEL[p] }))} />
         </Field>
-        <Field label="Due time">
-          <TimeInput size="md" allowEmpty placeholder="No time" ariaLabel="Due time" value={d.due_time} onChange={(v) => patch({ due_time: v })} />
+        <Field label="Time">
+          <TimeInput size="md" allowEmpty placeholder="No time" ariaLabel="Time" value={d.due_time} onChange={(v) => patch({ due_time: v })} />
         </Field>
         <Field label="Estimate (minutes)">
           <Input type="number" min={1} step={5} inputMode="numeric" placeholder="None" value={d.est} onChange={(e) => patch({ est: e.target.value })} />
         </Field>
       </div>
+      {d.due_time && <TimeIsFor value={d.isStart} onChange={(isStart) => patch({ isStart })} />}
 
       <label className="flex items-center justify-between gap-4 rounded-xl bg-surface-2 px-4 py-3">
         <span>

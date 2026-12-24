@@ -251,7 +251,7 @@ export function ShiftsSection({ data, reload }: P) {
     setSaving(true);
     const row = {
       workspace_id: workspace.id, category_id: edit.category_id ?? null, name: edit.name.trim(), code: edit.code?.trim() || null,
-      segments: segs, break_minutes: edit.break_minutes ?? 30, color: edit.color ?? "#8a8a8a",
+      segments: segs, break_minutes: edit.break_minutes ?? 60, color: edit.color ?? "#8a8a8a",
       requires_key: !!edit.requires_key, required_key_ids: edit.requires_key ? edit.required_key_ids ?? [] : [],
       sort: edit.sort ?? data.templates.length, archived: !!edit.archived,
     };
@@ -271,7 +271,7 @@ export function ShiftsSection({ data, reload }: P) {
       <Card
         title="Shifts"
         description="The shifts you schedule. Use two parts for a split shift. Mark the shifts that need someone with a key."
-        actions={<Button size="sm" variant="primary" onClick={() => setEdit({ segments: [{ start: "09:00", end: "18:00" }], break_minutes: 30, color: "#6f9fd8", category_id: cats[0]?.id })}><Plus size={14} /> Add shift</Button>}
+        actions={<Button size="sm" variant="primary" onClick={() => setEdit({ segments: [{ start: "09:00", end: "18:00" }], break_minutes: 60, color: "#6f9fd8", category_id: cats[0]?.id })}><Plus size={14} /> Add shift</Button>}
       >
         <div className="grid gap-4">
           {[...cats, { id: null as string | null, name: "No category", color: "#8a8a8a" }].map((c) => {
@@ -288,7 +288,7 @@ export function ShiftsSection({ data, reload }: P) {
                         <span className="min-w-0 flex-1">
                           <span className="block text-[13px] font-medium">{t.name}</span>
                           <span className="block text-[11px] text-text-3">
-                            {t.segments.map(fmtSeg).join(" + ")} · {t.break_minutes} min break · {hours(t.segments.reduce((s, x) => s + segMinutes(x), 0) - (t.segments.length > 1 ? 0 : t.break_minutes))} paid
+                            {t.segments.map(fmtSeg).join(" + ")} · {t.break_minutes} min break · {hours(t.segments.reduce((s, x) => s + segMinutes(x), 0) - t.break_minutes)} paid
                             {t.segments.length > 1 && " · split"}
                           </span>
                         </span>
@@ -379,7 +379,7 @@ export function ShiftsSection({ data, reload }: P) {
               </button>
             </div>
             <Field label="Break (minutes)" hint="Taken off paid hours. Split shifts ignore it: the gap is the break.">
-              <Input type="number" min={0} value={edit.break_minutes ?? 30} onChange={(e) => setEdit({ ...edit, break_minutes: Number(e.target.value) })} />
+              <Input type="number" min={0} value={edit.break_minutes ?? 60} onChange={(e) => setEdit({ ...edit, break_minutes: Number(e.target.value) })} />
             </Field>
             <div className="rounded-xl border border-line p-3">
               <div className="flex items-center justify-between">

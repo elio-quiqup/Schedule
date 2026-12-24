@@ -27,7 +27,7 @@ import { taskRpc, useTaskBacklog, useTasks, useTasksLive } from "@/lib/tasks-dat
 import {
   BOARD_STATUSES, PRIORITY_LABEL, PRIORITY_ORDER, STATUS_LABEL, filterTasks, type Actor, type Task, type TaskPriority, type TaskStatus,
 } from "@/lib/tasks";
-import { Avatar, StatusChip, useNow } from "./task-bits";
+import { Avatar, StatusChip, TimeIsFor, useNow } from "./task-bits";
 import { TaskBoard, useFreshTasks } from "./task-board";
 import { TaskList } from "./task-list";
 import { MyTasks } from "./my-tasks";
@@ -344,7 +344,7 @@ function OneOffSheet({ onClose, date, team, people, teams, shownDate }: {
 }) {
   const { workspace } = useApp();
   const [d, setD] = useState({
-    title: "", details: "", date, team, assignee: "", priority: "normal" as TaskPriority, due: "", est: "", steps: "", offline: true,
+    title: "", details: "", date, team, assignee: "", priority: "normal" as TaskPriority, due: "", est: "", steps: "", offline: true, isStart: false,
   });
   const [saving, setSaving] = useState(false);
   const set = (patch: Partial<typeof d>) => setD((cur) => ({ ...cur, ...patch }));
@@ -361,7 +361,7 @@ function OneOffSheet({ onClose, date, team, people, teams, shownDate }: {
     const r = await taskRpc<string>("task_create", {
       p_ws: workspace.id, p_team: d.team || null, p_date: d.date, p_title: d.title.trim(), p_details: d.details.trim() || null,
       p_assignee: d.assignee || null, p_priority: d.priority, p_due_time: d.due || null, p_est_minutes: est,
-      p_checklist: d.steps.split("\n").map((s) => s.trim()).filter(Boolean), p_assistants: [], p_offline: d.offline,
+      p_checklist: d.steps.split("\n").map((s) => s.trim()).filter(Boolean), p_assistants: [], p_offline: d.offline, p_due_is_start: d.isStart,
     });
     setSaving(false);
     if (!r.ok) { toast.error("Couldn't add the task", { description: r.error }); return; }
@@ -406,13 +406,14 @@ function OneOffSheet({ onClose, date, team, people, teams, shownDate }: {
           </Field>
         </div>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Due by" hint="Optional.">
-            <TimeInput size="md" allowEmpty value={d.due} onChange={(v) => set({ due: v })} ariaLabel="Due by" />
+          <Field label="Time" hint="Optional.">
+            <TimeInput size="md" allowEmpty value={d.due} onChange={(v) => set({ due: v })} ariaLabel="Time" />
           </Field>
           <Field label="Estimate (minutes)" hint="Optional.">
             <Input type="number" min={1} step={5} inputMode="numeric" value={d.est} onChange={(e) => set({ est: e.target.value })} placeholder="30" />
           </Field>
         </div>
+        {d.due && <TimeIsFor value={d.isStart} onChange={(isStart) => set({ isStart })} />}
         <Field label="Steps" hint="Optional. One step per line; they become a checklist on the task.">
           <Textarea value={d.steps} onChange={(e) => set({ steps: e.target.value })} rows={4} placeholder={"Check the returns sheet\nCall each customer\nLog the outcome"} />
         </Field>

@@ -54,7 +54,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useApp } from "../app-context";
-import { Button, Modal, Textarea } from "../ui";
+import { Button, Modal, Segmented, Textarea } from "../ui";
 import { cn } from "@/lib/cn";
 import { fmtClock } from "@/lib/attendance";
 import { okToGo } from "@/lib/availability";
@@ -140,6 +140,23 @@ export function stoppedWhy(task: Pick<Task, "status" | "blocked_reason" | "pause
   return null;
 }
 
+/** "Due 2:00 PM", "Start at 12:00 PM", or what was missed. */
+export const timeText = (t: { due_is_start: boolean }, missed: boolean, clock: string) =>
+  t.due_is_start ? (missed ? `Late to start, ${clock}` : `Start at ${clock}`) : `${missed ? "Overdue, was due" : "Due"} ${clock}`;
+
+/** Under a time field in the task forms: what the time means. Shown once there is a time. */
+export function TimeIsFor({ value, onChange }: { value: boolean; onChange: (isStart: boolean) => void }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+      <span className="text-[12px] text-text-3">
+        {value ? "Counts as late when nobody has started it by then." : "Counts as late when it isn't finished by then."}
+      </span>
+      <Segmented size="sm" value={value ? "start" : "finish"} onChange={(v) => onChange(v === "start")}
+        options={[{ value: "start", label: "Start at" }, { value: "finish", label: "Finish by" }]} />
+    </div>
+  );
+}
+
 export function TaskMeta({
   task, now, tz, reason = false, className,
 }: { task: Task; now: number; tz?: string; reason?: boolean; className?: string }) {
@@ -157,7 +174,7 @@ export function TaskMeta({
       {task.due_at && (
         <span className={cn("flex items-center gap-1 whitespace-nowrap tabular-nums", overdue && "font-medium text-bad")}>
           {overdue ? <AlertTriangle size={11} aria-hidden /> : <Clock3 size={11} aria-hidden />}
-          {overdue ? "Overdue, was due" : "Due"} {fmtClock(task.due_at, zone)}
+          {timeText(task, overdue, fmtClock(task.due_at, zone))}
         </span>
       )}
       {task.checklist_total > 0 && (

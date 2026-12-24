@@ -17,8 +17,7 @@ export function workedMinutes(a: Assignment, templates: Map<string, ShiftTemplat
   const segs = segmentsOf(a, templates);
   const t = a.shift_template_id ? templates.get(a.shift_template_id) : undefined;
   const gross = segs.reduce((s, x) => s + segMinutes(x), 0);
-  const brk = segs.length > 1 ? 0 : t?.break_minutes ?? 0; // split shifts carry their break in the gap
-  return Math.max(0, gross - brk);
+  return Math.max(0, gross - (t?.break_minutes ?? 0));
 }
 export const overtimeMinutes = (a: Assignment) =>
   (a.overtime_segments ?? []).reduce((s, x) => s + segMinutes(x), 0);

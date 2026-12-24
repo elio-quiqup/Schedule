@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { toCsv } from "./attendance-report";
 import {
-  blockSec, blockTable, byPerson, byTemplate, personTable, ranLate, taskTable, templateTable,
+  blockSec, blockTable, byPerson, byTemplate, onTime, personTable, ranLate, taskTable, templateTable,
   type ReportTask, type TaskReport,
 } from "./task-report";
 
 const base: ReportTask = {
   id: "x", date: "2026-12-19", title: "T", team_id: "cs", template_id: null, assignee_id: null, status: "todo", priority: "normal",
-  source: "quick", due_at: null, est_minutes: null, blocked_reason: null, started_at: null, completed_at: null, completed_by: null,
+  source: "quick", due_at: null, due_is_start: false, est_minutes: null, blocked_reason: null, started_at: null, completed_at: null, completed_by: null,
   assistant_ids: [], spent_sec: 0, spent_by: {}, times_blocked: 0,
 };
 const task = (o: Partial<ReportTask>): ReportTask => ({ ...base, ...o });
@@ -68,6 +68,19 @@ describe("byPerson", () => {
   });
 });
 
+describe("tasks with a start time", () => {
+  const rto = (o: Partial<ReportTask>) => task({ due_at: "2026-12-19T10:00:00Z", due_is_start: true, ...o });
+  const done = (started_at: string | null, completed_at: string) => rto({ status: "done", started_at, completed_at });
+  it("are on time when they start on time, even if they finish two hours later", () => {
+    const t = done("2026-12-19T10:04:00Z", "2026-12-19T12:00:00Z");
+    expect([onTime(t), ranLate(t, NOW)]).toEqual([true, false]);
+  });
+  it("are late when they start late, never start, or are only ticked off afterwards", () => {
+    const t = done("2026-12-19T10:20:00Z", "2026-12-19T10:40:00Z"), ticked = done(null, "2026-12-19T12:00:00Z");
+    expect([onTime(t), ranLate(t, NOW), onTime(ticked), ranLate(rto({}), NOW)]).toEqual([false, true, false, true]);
+    expect(ranLate(rto({ status: "paused", started_at: "2026-12-19T10:00:00Z" }), NOW)).toBe(false);
+  });
+});
 describe("ranLate", () => {
   it("is late when finished after the due time, or still open past it", () => {
     expect(ranLate(report.tasks[0], NOW)).toBe(false);
@@ -120,9 +133,9 @@ describe("export tables", () => {
     const t = taskTable(report.tasks, name, () => "CS", () => "QA callbacks", "Asia/Beirut");
     const row = t.rows[0];
     expect(row.slice(0, 7)).toEqual(["2026-12-19", "Callbacks", "Done", "Ahmad", "Farah", "CS", "QA callbacks"]);
-    expect(row[11]).toBe(30);
-    expect(row[13]).toBe("Yes");
-    expect(t.rows[2][14]).toBe("No access");
+    expect([row[9], row[12]]).toEqual(["Finish", 30]);
+    expect(row[14]).toBe("Yes");
+    expect(t.rows[2][15]).toBe("No access");
     expect(t.rows[5][3]).toBe("Open task");
     const b = blockTable(report.blocks, () => "Stock check", name, "Asia/Beirut", NOW);
     expect(b.rows[1].slice(6)).toEqual([60, "Yes"]);

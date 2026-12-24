@@ -12,8 +12,8 @@ const STEP = 30;
 const BREAK_FROM = 120, BREAK_UNTIL = 60;
 
 export type HourShift = { segments: Segment[]; break_minutes: number; people: number };
-/** `end` = the minute of the day it must be done by; null = any time. */
-export type HourTask = { title: string; minutes: number; end: number | null };
+/** `start` = the minute of the day it starts; null = any time. */
+export type HourTask = { title: string; minutes: number; start: number | null };
 export type HourCell = { hour: number; onShift: number; free: number; onBreak: number; tasks: string[] };
 
 export function hourCoverage(shifts: HourShift[], tasks: HourTask[]): HourCell[] {
@@ -35,17 +35,18 @@ export function hourCoverage(shifts: HourShift[], tasks: HourTask[]): HourCell[]
   });
   // Fixed times first, then what can move: tasks for any time of the day, then breaks.
   for (const t of tasks) {
-    if (t.end == null) continue;
-    for (const x of slots) if (x.at < t.end && x.at + STEP > t.end - t.minutes) x.tasks.push(t.title);
+    if (t.start == null) continue;
+    for (const x of slots) if (x.at < t.start + t.minutes && x.at + STEP > t.start) x.tasks.push(t.title);
   }
   for (const t of tasks) {
-    if (t.end != null) continue;
+    if (t.start != null) continue;
     for (let left = t.minutes; left > 0; left -= STEP) best(slots.filter((x) => !x.tasks.includes(t.title)))?.tasks.push(t.title);
   }
+  const breaks: { window: typeof slots; mine: Set<number> }[] = [];
   working.forEach((s, i) => {
-    if (spans[i].length > 1) return; // a split shift has its break in the gap
-    const [a, b] = spans[i][0];
-    const window = slots.filter((x) => x.at >= a + BREAK_FROM && x.at + STEP <= b - BREAK_UNTIL);
+    const a = Math.min(...spans[i].map((x) => x[0])), b = Math.max(...spans[i].map((x) => x[1]));
+    const window = slots.filter((x) => x.at >= a + BREAK_FROM && x.at + STEP <= b - BREAK_UNTIL
+      && spans[i].some(([from, to]) => x.at >= from && x.at + STEP <= to)); // on shift, not in the gap of a split one
     for (let p = 0; p < s.people; p++) {
       const mine = new Set<number>();
       for (let left = s.break_minutes; left > 0; left -= STEP) {
@@ -53,8 +54,20 @@ export function hourCoverage(shifts: HourShift[], tasks: HourTask[]): HourCell[]
         if (!x) break;
         mine.add(x.at); x.breaks++;
       }
+      breaks.push({ window, mine });
     }
   });
+
+  // Later shifts were placed after earlier ones, so move breaks to better slots until none is left.
+  // Every move evens the slots out, so this always ends.
+  for (let moved = true; moved;) {
+    moved = false;
+    for (const { window, mine } of breaks) for (const at of [...mine]) {
+      const from = slots.find((x) => x.at === at)!, to = best(window.filter((w) => !mine.has(w.at)));
+      if (!to || free(to) <= free(from) + 1) continue;
+      mine.delete(at); from.breaks--; mine.add(to.at); to.breaks++; moved = true;
+    }
+  }
 
   return Array.from({ length: slots.length / 2 }, (_, i) => {
     const pair = [slots[2 * i], slots[2 * i + 1]];
@@ -70,9 +83,10 @@ export function offChatTasks(templates: TaskTemplate[], team: string, weekday: n
     if (t.archived || !t.offline || t.team_id !== team || !t.repeat_weekdays.includes(weekday)) continue;
     if (date && ((t.repeat_from && date < t.repeat_from) || (t.repeat_until && date > t.repeat_until))) continue;
     if (!t.est_minutes) { noEstimate.push(t.title); continue; }
-    const end = t.due_time ? toMin(t.due_time) : null;
+    const time = t.due_time ? toMin(t.due_time) : null;
+    const start = time == null || t.due_is_start ? time : time - t.est_minutes; // a due time: just before it
     // Each person it repeats for gets their own copy.
-    for (let i = 0; i < Math.max(1, t.repeat_person_ids.length); i++) timed.push({ title: t.title, minutes: t.est_minutes, end });
+    for (let i = 0; i < Math.max(1, t.repeat_person_ids.length); i++) timed.push({ title: t.title, minutes: t.est_minutes, start });
   }
   return { timed, noEstimate };
 }

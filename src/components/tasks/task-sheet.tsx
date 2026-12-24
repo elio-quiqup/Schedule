@@ -25,7 +25,7 @@ import {
   PRIORITY_LABEL, PRIORITY_ORDER, describeEvent, fmtDuration, isOverdue, workedSeconds,
   type Actor, type Task, type TaskEvent, type TaskPriority,
 } from "@/lib/tasks";
-import { Avatar, PriorityFlag, StatusChip, TaskActions, focusTasksHome, keepFocus, personName, useNow } from "./task-bits";
+import { Avatar, PriorityFlag, StatusChip, TaskActions, TimeIsFor, focusTasksHome, keepFocus, personName, timeText, useNow } from "./task-bits";
 
 const SOURCE_TEXT: Record<Task["source"], string> = {
   quick: "Assigned from a template",
@@ -212,7 +212,7 @@ function StateLine({
         )}
         {isOverdue(task, now) && (
           <p className="mt-1 flex items-center gap-1 text-[12px] font-medium text-bad">
-            <AlertTriangle size={12} aria-hidden /> Overdue, was due {fmtClock(task.due_at, tz)}
+            <AlertTriangle size={12} aria-hidden /> {timeText(task, true, fmtClock(task.due_at, tz))}
           </p>
         )}
       </div>
@@ -372,7 +372,7 @@ function PeopleSection({
 }
 
 // ── Details ──
-type EditDraft = { title: string; details: string; priority: TaskPriority; due: string; est: string; offline: boolean };
+type EditDraft = { title: string; details: string; priority: TaskPriority; due: string; est: string; offline: boolean; isStart: boolean };
 
 function DetailsSection({
   task, now, tz, team, canEdit, onTask,
@@ -392,7 +392,7 @@ function DetailsSection({
       setSaving(true);
       const r = await taskRpc<Task>("task_update", {
         p_id: task.id, p_title: edit.title.trim(), p_details: edit.details.trim() || null,
-        p_priority: edit.priority, p_due_time: edit.due || null, p_est_minutes: est, p_offline: edit.offline,
+        p_priority: edit.priority, p_due_time: edit.due || null, p_est_minutes: est, p_offline: edit.offline, p_due_is_start: edit.isStart,
       });
       setSaving(false);
       if (!r.ok) { toast.error("Couldn't save the task", { description: r.error }); return; }
@@ -414,8 +414,8 @@ function DetailsSection({
               <Select ariaLabel="Priority" value={edit.priority} options={PRIORITY_OPTIONS}
                 onChange={(v) => setEdit({ ...edit, priority: v as TaskPriority })} />
             </Field>
-            <Field label="Due time">
-              <TimeInput size="md" allowEmpty value={edit.due} disabled={saving} ariaLabel="Due time" placeholder="None"
+            <Field label="Time">
+              <TimeInput size="md" allowEmpty value={edit.due} disabled={saving} ariaLabel="Time" placeholder="None"
                 onChange={(v) => setEdit({ ...edit, due: v })} />
             </Field>
             <Field label="Estimate, minutes">
@@ -424,6 +424,7 @@ function DetailsSection({
                 onChange={(e) => setEdit({ ...edit, est: e.target.value })} />
             </Field>
           </div>
+          {edit.due && <TimeIsFor value={edit.isStart} onChange={(isStart) => setEdit({ ...edit, isStart })} />}
           {estBad && <p className="-mt-1 text-[11px] text-bad">The estimate is a whole number of minutes, or leave it empty.</p>}
           <label className="flex items-center justify-between gap-4 rounded-xl bg-surface-2 px-4 py-3">
             <span>
@@ -449,7 +450,7 @@ function DetailsSection({
       aside={canEdit && (
         <Button size="sm" variant="ghost" onClick={() => setEdit({
           title: task.title, details: task.details ?? "", priority: task.priority,
-          due: hhmmIn(task.due_at, tz), est: task.est_minutes ? String(task.est_minutes) : "", offline: task.offline,
+          due: hhmmIn(task.due_at, tz), est: task.est_minutes ? String(task.est_minutes) : "", offline: task.offline, isStart: task.due_is_start,
         })}>
           <Pencil size={13} aria-hidden /> Edit
         </Button>
@@ -463,9 +464,9 @@ function DetailsSection({
         </dd>
         <dt className="text-text-3">Priority</dt>
         <dd><PriorityFlag priority={task.priority} always className="text-[13px]" /></dd>
-        <dt className="text-text-3">Due</dt>
+        <dt className="text-text-3">{task.due_is_start ? "Start at" : "Due"}</dt>
         <dd className={cn("tabular-nums", overdue && "font-medium text-bad")}>
-          {task.due_at ? <>{fmtClock(task.due_at, tz)}{overdue && " · overdue"}</> : <span className="text-text-3">No due time</span>}
+          {task.due_at ? <>{fmtClock(task.due_at, tz)}{overdue && (task.due_is_start ? " · not started" : " · overdue")}</> : <span className="text-text-3">No time set</span>}
         </dd>
         <dt className="text-text-3">Estimate</dt>
         <dd className="tabular-nums">{task.est_minutes ? fmtDuration(task.est_minutes * 60) : <span className="text-text-3">None</span>}</dd>

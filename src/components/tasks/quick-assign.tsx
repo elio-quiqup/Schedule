@@ -14,7 +14,7 @@ import { AlertTriangle, CalendarDays, Check, Repeat, Search } from "lucide-react
 import { useApp } from "../app-context";
 import { Button, Segmented, Sheet, Skeleton } from "../ui";
 import { Select, time12 } from "../pickers";
-import { Avatar, PriorityFlag } from "./task-bits";
+import { Avatar, PriorityFlag, timeText } from "./task-bits";
 import { cn } from "@/lib/cn";
 import { todayIn } from "@/lib/attendance";
 import { useWorkspaceData } from "@/lib/use-workspace-data";
@@ -148,7 +148,7 @@ export function QuickAssign({
   const templateLine = (t: TaskTemplate) => {
     const n = already.get(t.id) ?? 0;
     return [
-      t.due_time ? `Due ${time12(t.due_time.slice(0, 5))}` : null,
+      t.due_time ? timeText(t, false, time12(t.due_time.slice(0, 5))) : null,
       t.est_minutes ? fmtDuration(t.est_minutes * 60) : null,
       t.checklist.length ? plural(t.checklist.length, "step") : null,
       ...t.skill_ids.map((id) => skills.get(id)).filter((s) => s && !s.archived).map((s) => s!.name),
