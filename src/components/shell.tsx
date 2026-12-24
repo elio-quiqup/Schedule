@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import * as Dropdown from "@radix-ui/react-dropdown-menu";
 import {
-  CalendarDays, Home, KeyRound, Users, Settings, Clock, Plane, ListOrdered, ChevronsUpDown, Check, PanelLeft, BarChart3, ClipboardList, X,
+  CalendarDays, Home, KeyRound, Users, Settings, Clock, ListOrdered, ChevronsUpDown, Check, PanelLeft, BarChart3, ClipboardList, X,
 } from "lucide-react";
 import { AppContext } from "./app-context";
 import { Logo, LogoMark } from "./logo";
@@ -30,9 +30,6 @@ const NAV_GROUPS: { label?: string; items: { href: string; label: string; icon: 
 // Pages only some roles see.
 // Any one of the listed permissions shows the page.
 const NAV_PERM: Record<string, string[]> = { "/people": ["people.manage"], "/reports": ["attendance.manage", "tasks.manage"] };
-const SOON = [
-  { label: "Leave", icon: Plane, phase: "Next" },
-];
 
 // A thin line between groups, with the group name when the sidebar is open.
 function GroupHead({ label, collapsed }: { label: string; collapsed: boolean }) {
@@ -154,24 +151,6 @@ export function Shell({ me, workspaces, children }: { me: Me; workspaces: Worksp
                 })}
               </div>
             ))}
-            <div role="group" aria-label="Coming next" className="flex flex-col gap-0.5">
-            <GroupHead label="Coming next" collapsed={mini} />
-            {SOON.map(({ label, icon: Icon, phase }) => (
-              <div
-                key={label}
-                title={`${label} · ${phase}`}
-                className={cn("flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[13px] text-text-3", mini && "justify-center px-0")}
-              >
-                <Icon size={16} />
-                {!mini && (
-                  <>
-                    {label}
-                    <span className="ml-auto rounded-full bg-surface-2 px-1.5 py-0.5 text-[10px]">{phase}</span>
-                  </>
-                )}
-              </div>
-            ))}
-            </div>
             <div className="flex-1" />
             {["org.manage", "settings.manage"].some((p) => can(me, p)) && <div className="mx-2.5 my-1 border-t border-line" aria-hidden />}
             {["org.manage", "settings.manage"].some((p) => can(me, p)) && <Link
