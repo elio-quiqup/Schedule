@@ -12,6 +12,8 @@ export type FixedOffSettings = {
 export type TeamRule = { team_id: string; fixed_off_cap: number | null; dayoff_weekdays: number[] | null;
   /** Warn before a break or task when this many teammates or fewer would be left. null or missing = no warning. */
   warn_left?: number | null;
+  /** People to keep free for chats and calls every hour. null or missing = the team only uses shift minimums. */
+  min_free?: number | null;
   /** How many can be on a booked break at once. */
   max_breaks?: number };
 export type FixedDayOff = {

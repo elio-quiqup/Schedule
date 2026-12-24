@@ -3,6 +3,10 @@
 import { addDays, parseISO } from "date-fns";
 import type { Assignment, Person, ShiftTemplate } from "./types";
 import type { WorkspaceData } from "./use-workspace-data";
+import type { TaskTemplate } from "./tasks";
+import { offChatTasks, type HourShift } from "./hour-coverage";
+import { bestMixes, cellShift, isSplit, mixShifts, peopleNeeded, teamHours, thinHours, type ThinHour } from "./cover-hours";
+import { toMin } from "./time";
 import { blankAssignment, cellKey } from "@/components/schedule/logic";
 
 export type Preference = {
@@ -75,6 +79,8 @@ export type SmartResult = {
   stats: { shiftP1: number; shiftP2: number; shiftOther: number; offP1: number; offP2: number; offOther: number; offFixed: number; noPref: number };
   /** Shifts still under their minimum once the plan is in. `available`/`needed` are for the whole team that day. */
   short: { date: string; team_id: string; shift_template_id: string; have: number; min: number; available: number; needed: number }[];
+  /** Days with hours under the team's "keep free" number once the plan is in. */
+  thin: { date: string; team_id: string; minFree: number; hours: ThinHour[]; working: number; needed: number }[];
   /** People who still have fewer days off than the week gives them, because nothing was free. */
   noDayOff: Person[];
 };
@@ -86,6 +92,8 @@ export type SmartResult = {
  * Staffing minimums win over preferences; what can't be met is returned in `short`.
  * Days off first: P1, then P2, unless that takes the day below its minimums while another day has room.
  * Leave and sick days are not days off, so they never use up someone's day off.
+ * A team with a "keep free every hour" number covers its hours before anything else: the mixes of shifts that leave
+ * the fewest thin hours, then the most minimums met, are worked out per day, and preferences choose among those.
  * Then shifts: P1, then P2, as long as the people left that day can still cover every minimum;
  * otherwise a shift that is short. Never touches a cell that already has something in it.
  */
@@ -93,6 +101,8 @@ export function smartAssign(args: {
   workspaceId: string; days: string[]; people: Person[]; cells: Map<string, Assignment>;
   prefs: Map<string, Preference>; scores: Map<string, number>; settings: PrefSettings; data: WorkspaceData;
   fixedOff?: Set<string>;
+  /** The workspace's task templates: the ones that take someone off chats and calls count in the hours. */
+  tasks?: TaskTemplate[];
 }): SmartResult {
   const { workspaceId, days, people, cells, prefs, scores, settings, data } = args;
   const fixedOff = args.fixedOff ?? new Set<string>();
@@ -129,7 +139,14 @@ export function smartAssign(args: {
   };
   const count = (team: string, tpl: string, i: number) => tplCount.get(`${team}|${tpl}|${i}`) ?? 0;
   const gap = (team: string, tpl: string, i: number) => (rule(team, tpl, i)?.min_people ?? 0) - count(team, tpl, i);
-  const needed = (team: string, i: number) => tplsOf(team).reduce((s, t) => s + (rule(team, t.id, i)?.min_people ?? 0), 0);
+  const minFree = (team: string) => (tplsOf(team).length ? data.teamRules.find((r) => r.team_id === team)?.min_free ?? null : null);
+  const offChat = (team: string, i: number) => offChatTasks(args.tasks ?? [], team, weekdayOfIndex(i), days[i]).timed;
+  const needed = (team: string, i: number) => {
+    const free = minFree(team), tpls = tplsOf(team);
+    if (free == null) return tpls.reduce((s, t) => s + (rule(team, t.id, i)?.min_people ?? 0), 0);
+    const shifts = mixShifts(tpls, (id) => { const r = rule(team, id, i); return { min: r?.min_people ?? null, max: r?.max_people ?? null }; });
+    return peopleNeeded({ shifts, tasks: offChat(team, i), hours: teamHours(tpls), minFree: free }, headcount.get(team) ?? 0);
+  };
   const headcount = new Map<string, number>();
   for (const p of data.people) if (p.active && p.workspace_id === workspaceId) bump(headcount, p.team_id ?? "none");
   const available = (team: string, i: number) => (headcount.get(team) ?? 0) - (offCount.get(`${team}|${i}`) ?? 0);
@@ -193,18 +210,58 @@ export function smartAssign(args: {
   /** People left that day beyond what the shifts under their minimum still need. */
   const spare = (team: string, i: number) =>
     (left.get(`${team}|${i}`) ?? 0) - tplsOf(team).reduce((s, t) => s + Math.max(0, gap(team, t.id, i)), 0);
+
+  // For a team that covers hours: the mixes still open per day, and what has been handed out since they were worked out.
+  const byId = new Map(data.templates.map((t) => [t.id, t]));
+  const members = new Map<string, Person[]>();
+  for (const p of data.people) if (p.active && p.workspace_id === workspaceId) { const t = p.team_id ?? "none"; members.set(t, [...(members.get(t) ?? []), p]); }
+  const onShift = (team: string, i: number) => (members.get(team) ?? []).map((p) => cellShift(get(p.id, i), byId)).filter((x): x is HourShift => !!x);
+  type Open = { ids: string[]; mixes: number[][]; given: number[] };
+  const open = new Map<string, Open>(); // team|i
+  const planDay = (team: string, i: number): Open => {
+    const asks = (tpl: string) => order.filter(({ person: p, pref }) => teamOf.get(p.id) === team && pref?.shift_p1 === tpl && !get(p.id, i)).length;
+    const choices = tplsOf(team).map((t) => {
+      const lack = Math.max(0, gap(team, t.id, i)), max = rule(team, t.id, i)?.max_people;
+      const room = max == null ? Infinity : Math.max(0, max - count(team, t.id, i));
+      return { id: t.id, shift: t, lack, room: isSplit(t) ? Math.min(room, lack + asks(t.id)) : room };
+    }).filter((c) => !isSplit(c.shift) || c.room > 0);
+    const { mixes } = bestMixes({ shifts: choices, fixed: onShift(team, i), tasks: offChat(team, i), hours: teamHours(tplsOf(team)), minFree: minFree(team)! }, left.get(`${team}|${i}`) ?? 0);
+    return { ids: choices.map((c) => c.id), mixes, given: choices.map(() => 0) };
+  };
+  /** Mixes the people still left that day can complete, if one of them takes `tpl` now. */
+  const reachable = (o: Open, people: number, tpl?: string) =>
+    o.mixes.filter((m) => m.reduce((s, x, k) => s + Math.max(0, x - o.given[k] - (o.ids[k] === tpl ? 1 : 0)), 0) <= people - (tpl ? 1 : 0));
+  const openDay = (team: string, i: number) => {
+    const k = `${team}|${i}`, o = open.get(k);
+    if (o && reachable(o, left.get(k) ?? 0).length) return o;
+    const fresh = planDay(team, i); // the first look, or the last pick closed every mix
+    open.set(k, fresh);
+    return fresh;
+  };
+
   for (const { person: p, pref } of order) {
     const team = teamOf.get(p.id) ?? "none";
     const allowed = tplsOf(team);
+    const hourly = minFree(team) != null;
     const allowedIds = new Set(allowed.map((t) => t.id));
     let p1Days = 0, p2Days = 0, otherDays = 0;
     const underMax = (tpl: string, i: number) => { const r = rule(team, tpl, i); return r?.max_people == null || count(team, tpl, i) < r.max_people; };
     // Free to take: either the shift needs someone, or everyone else can still cover what's short.
-    const ok = (tpl: string, i: number) => underMax(tpl, i) && (gap(team, tpl, i) > 0 || spare(team, i) > 0);
+    // In a team that covers hours: the day can still be covered as well as possible afterwards.
+    const ok = (tpl: string, i: number) => {
+      if (!underMax(tpl, i)) return false;
+      if (!hourly) return gap(team, tpl, i) > 0 || spare(team, i) > 0;
+      if (isSplit(byId.get(tpl)!) && pref?.shift_p1 !== tpl && gap(team, tpl, i) <= 0) return false;
+      return reachable(openDay(team, i), left.get(`${team}|${i}`) ?? 0, tpl).length > 0;
+    };
+    const startOf = (tpl: string) => Math.min(...byId.get(tpl)!.segments.map((s) => toMin(s.start)));
+    /** Hours between a shift and the one they asked for, so a missed pick lands close to it. */
+    const far = (tpl: string, from: string | null | undefined) => (from && allowedIds.has(from) ? Math.abs(startOf(tpl) - startOf(from)) : 0);
     // One fallback shift for the whole week, so people without a pick (or who can't get it) keep a steady pattern.
     const openDays = days.map((_, i) => i).filter((i) => !get(p.id, i));
     const total = (f: (i: number) => number) => openDays.reduce((s, i) => s + f(i), 0);
     const fallback = [...allowed].sort((a, b) =>
+      (hourly ? total((i) => Number(ok(b.id, i))) - total((i) => Number(ok(a.id, i))) || far(a.id, pref?.shift_p1) - far(b.id, pref?.shift_p1) : 0) ||
       total((i) => (underMax(b.id, i) ? gap(team, b.id, i) : -99)) - total((i) => (underMax(a.id, i) ? gap(team, a.id, i) : -99)) ||
       total((i) => count(team, a.id, i)) - total((i) => count(team, b.id, i)))[0]?.id ?? null;
     days.forEach((d, i) => {
@@ -214,13 +271,17 @@ export function smartAssign(args: {
       else if (pref?.shift_p2 && allowedIds.has(pref.shift_p2) && ok(pref.shift_p2, i)) { pick = pref.shift_p2; kind = "p2"; }
       else if (fallback && ok(fallback, i)) pick = fallback;
       else {
-        const ranked = allowed.filter((t) => underMax(t.id, i)).sort((a, b) => gap(team, b.id, i) - gap(team, a.id, i) || count(team, a.id, i) - count(team, b.id, i));
+        const near = pref?.shift_p1 ?? fallback;
+        const ranked = allowed.filter((t) => underMax(t.id, i)).sort((a, b) =>
+          (hourly ? Number(ok(b.id, i)) - Number(ok(a.id, i)) || Number(isSplit(a)) - Number(isSplit(b)) || far(a.id, near) - far(b.id, near) : 0) || gap(team, b.id, i) - gap(team, a.id, i) || count(team, a.id, i) - count(team, b.id, i));
         pick = ranked[0]?.id ?? pref?.shift_p1 ?? fallback ?? null;
       }
       if (!pick) return;
       out.set(cellKey(p.id, d), { ...blankAssignment(workspaceId, p.id, d), kind: "shift", shift_template_id: pick });
       bump(tplCount, `${team}|${pick}|${i}`);
       bump(left, `${team}|${i}`, -1);
+      const o = open.get(`${team}|${i}`), at = o?.ids.indexOf(pick) ?? -1;
+      if (o && at >= 0) o.given[at]++;
       if (kind === "p1") p1Days++; else if (kind === "p2") p2Days++; else otherDays++;
     });
     if (p1Days + p2Days + otherDays > 0) {
@@ -230,9 +291,14 @@ export function smartAssign(args: {
     }
   }
 
-  const short: SmartResult["short"] = [];
+  const short: SmartResult["short"] = [], thin: SmartResult["thin"] = [];
   for (const team of new Set(order.map(({ person: p }) => teamOf.get(p.id) ?? "none"))) {
     days.forEach((date, i) => {
+      const free = minFree(team);
+      if (free != null) {
+        const on = onShift(team, i), hours = thinHours(on, offChat(team, i), teamHours(tplsOf(team)), free);
+        if (hours.length) thin.push({ date, team_id: team, minFree: free, hours, working: on.length, needed: needed(team, i) });
+      }
       for (const t of tplsOf(team)) {
         if (gap(team, t.id, i) <= 0) continue;
         const have = count(team, t.id, i);
@@ -246,7 +312,7 @@ export function smartAssign(args: {
   });
 
   return {
-    short, noDayOff,
+    short, thin, noDayOff,
     changes: [...out.entries()].map(([key, after]) => ({ key, after })),
     order: order.map(({ person, score }) => ({ person, score })),
     stats,

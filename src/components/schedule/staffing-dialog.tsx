@@ -17,6 +17,9 @@ import type { WorkspaceData } from "@/lib/use-workspace-data";
 import { allowedTemplates } from "@/lib/preferences";
 import { defaultCoverage, defaultStaffing, type MinMax, type WeekOverrides } from "@/lib/week-staffing";
 import { weekLoad } from "@/lib/week-load";
+import { offChatTasks, type HourShift } from "@/lib/hour-coverage";
+import { cellShift, mixShifts, peopleNeeded, teamHours, templateShift } from "@/lib/cover-hours";
+import { useTaskTemplates } from "@/lib/tasks-data";
 import { LoadRows, LoadWarnings } from "../staffing-load";
 import { HourRows } from "../hour-rows";
 import { breakMinute, useBreakBookings } from "@/lib/breaks";
@@ -76,9 +79,21 @@ export function StaffingDialog({
   // The numbers added up, with the edits on screen, against who is there this week.
   const crew = data.people.filter((p) => p.active && p.workspace_id === workspace.id && p.team_id === team);
   const isAway = (pid: string, d: string) => { const k = cells.get(cellKey(pid, d))?.kind; return !!k && k !== "shift" && k !== "off"; };
+  // A team that keeps people free every hour: what a day needs follows from its hours, and the hours show the real schedule.
+  const { data: tasks } = useTaskTemplates(workspace.id);
+  const minFree = data.teamRules.find((r) => r.team_id === team)?.min_free ?? null;
+  const byId = new Map(data.templates.map((t) => [t.id, t]));
+  const onDay = (d: string): HourShift[] => crew.flatMap((p) => {
+    const s = cellShift(cells.get(cellKey(p.id, d)), byId);
+    if (!s) return [];
+    const mine = (bookings ?? []).filter((b) => b.date === d && b.person_id === p.id);
+    return [{ ...s, booked: [mine.map((b) => ({ start: breakMinute(b, workspace.timezone, s.segments[0].start), minutes: b.minutes }))] }];
+  });
   const load = weekLoad({
     headcount: crew.length,
-    needed: days.map((_, i) => tpls.reduce((s, t) => s + (getS(t.id, WD_OF_INDEX(i)).min ?? 0), 0)),
+    needed: days.map((d, i) => minFree == null || !open
+      ? tpls.reduce((s, t) => s + (getS(t.id, WD_OF_INDEX(i)).min ?? 0), 0)
+      : peopleNeeded({ shifts: mixShifts(tpls, (id) => getS(id, WD_OF_INDEX(i))), tasks: offChatTasks(tasks ?? [], team, WD_OF_INDEX(i), d).timed, hours: teamHours(tpls), minFree }, crew.length)),
     away: days.map((d) => crew.filter((p) => isAway(p.id, d)).length),
     maxOff: days.map((_, i) => getC(WD_OF_INDEX(i))),
     daysOff: crew.reduce((s, p) => s + Math.min(
@@ -253,7 +268,9 @@ export function StaffingDialog({
             <HourRows
               team={team}
               limit={data.teamRules.find((r) => r.team_id === team)?.warn_left}
-              days={days.map((d, i) => ({ weekday: WD_OF_INDEX(i), date: d, shifts: tpls.map((t) => ({ template: t, people: getS(t.id, WD_OF_INDEX(i)).min ?? 0, booked: bookedOn(t, d) })) }))}
+              minFree={minFree}
+              days={days.map((d, i) => ({ weekday: WD_OF_INDEX(i), date: d, shifts: minFree != null ? onDay(d)
+                : tpls.map((t) => ({ ...templateShift(t, getS(t.id, WD_OF_INDEX(i)).min ?? 0), booked: bookedOn(t, d) })) }))}
             />
           </tbody>
         </table>

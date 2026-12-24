@@ -17,6 +17,9 @@ import { defaultCoverage, defaultStaffing } from "@/lib/week-staffing";
 import { weekLoad } from "@/lib/week-load";
 import { LoadRows, LoadWarnings } from "../staffing-load";
 import { HourRows } from "../hour-rows";
+import { offChatTasks } from "@/lib/hour-coverage";
+import { mixShifts, peopleNeeded, teamHours, templateShift } from "@/lib/cover-hours";
+import { useTaskTemplates } from "@/lib/tasks-data";
 import { FixedOffSettingsCard } from "./fixed-off-settings";
 import { InlineText, insert, update, type P } from "./common";
 
@@ -337,7 +340,7 @@ const COLS: { wd: number | null; label: string }[] = [
   { wd: 4, label: "Thu" }, { wd: 5, label: "Fri" }, { wd: 6, label: "Sat" }, { wd: 0, label: "Sun" },
 ];
 
-function NumCell({ value, placeholder, onSave }: { value: number | null | undefined; placeholder: string; onSave: (v: number | null) => Promise<boolean> }) {
+function NumCell({ value, placeholder, label, onSave }: { value: number | null | undefined; placeholder: string; label?: string; onSave: (v: number | null) => Promise<boolean> }) {
   const [v, setV] = useState(value?.toString() ?? "");
   const [state, setState] = useState<"idle" | "ok" | "bad">("idle");
   const ref = useRef<HTMLInputElement>(null);
@@ -348,12 +351,14 @@ function NumCell({ value, placeholder, onSave }: { value: number | null | undefi
       inputMode="numeric"
       value={v}
       placeholder={placeholder}
+      aria-label={label}
       onChange={(e) => setV(e.target.value.replace(/[^0-9]/g, ""))}
       onKeyDown={(e) => e.key === "Enter" && ref.current?.blur()}
       onBlur={async () => {
         if (v === (value?.toString() ?? "")) return;
         const ok = await onSave(v === "" ? null : Number(v));
         setState(ok ? "ok" : "bad");
+        if (!ok) setV(value?.toString() ?? ""); // show what is really saved
         setTimeout(() => setState("idle"), 900);
       }}
       className={cn(
@@ -378,9 +383,13 @@ export function StaffingSection({ data, reload }: P) {
   }, [workspace.id]);
   const headcount = data.people.filter((p) => p.active && p.workspace_id === workspace.id && p.team_id === team).length;
   const weekdays = COLS.slice(1).map((c) => c.wd!);
+  const { data: tasks } = useTaskTemplates(workspace.id);
+  const minFree = data.teamRules.find((r) => r.team_id === team)?.min_free ?? null;
   const load = weekLoad({
     headcount,
-    needed: weekdays.map((wd) => tpls.reduce((s, t) => s + (defaultStaffing(data, team, t.id, wd).min ?? 0), 0)),
+    needed: weekdays.map((wd) => minFree == null
+      ? tpls.reduce((s, t) => s + (defaultStaffing(data, team, t.id, wd).min ?? 0), 0)
+      : peopleNeeded({ shifts: mixShifts(tpls, (id) => defaultStaffing(data, team, id, wd)), tasks: offChatTasks(tasks ?? [], team, wd).timed, hours: teamHours(tpls), minFree }, headcount)),
     maxOff: weekdays.map((wd) => defaultCoverage(data, team, wd)),
     daysOff: headcount * Math.max(0, 7 - workDays),
   });
@@ -397,6 +406,14 @@ export function StaffingSection({ data, reload }: P) {
     reload();
     return true;
   }
+  async function saveMinFree(val: number | null) {
+    if (val != null && (val < 1 || val > 50)) { toast.error("Use a number from 1 to 50, or leave it blank"); return false; }
+    // Only this column: the team's other rules stay as they are.
+    const { data: rows, error } = await supabase().from("team_rules").upsert({ team_id: team, min_free: val }).select("team_id");
+    if (error || !rows?.length) { toast.error("Couldn't save", { description: error?.message ?? "You may not have access to change this team." }); return false; }
+    reload();
+    return true;
+  }
   async function saveCoverage(teamId: string, wd: number, val: number | null) {
     const { error } = await supabase().from("coverage_rules").upsert({ team_id: teamId, weekday: wd, max_off: val }, { onConflict: "team_id,weekday" });
     if (error) { toast.error("Couldn't save", { description: error.message }); return false; }
@@ -408,6 +425,15 @@ export function StaffingSection({ data, reload }: P) {
     <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
       <Card title="Staffing" description='How many people each shift needs. Min is the fewest; Max is the most. "Every day" is the default and a weekday overrides it. Leave blank for none.'>
         <Segmented size="sm" value={team} onChange={setTeam} options={teams.map((t) => ({ value: t.id, label: t.name }))} />
+        <div className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-line px-4 py-3 text-[13px]">
+          <span className="font-medium">Keep at least</span>
+          <span className="w-16"><NumCell key={team} label="People free every hour" value={minFree} placeholder="–" onSave={saveMinFree} /></span>
+          <span className="font-medium">people free every hour</span>
+          <span className="w-full text-[12px] text-text-3">
+            Free means on shift, not on a break and not on a task that takes them offline. Smart assign covers every hour first, then the shift minimums below, then preferences.
+            Leave it blank to use only the shift minimums.
+          </span>
+        </div>
         <LoadWarnings load={load} />
         <div className="mt-4 overflow-x-auto">
           <table className="w-full min-w-[820px] border-separate border-spacing-1.5 text-[12px]">
@@ -437,11 +463,11 @@ export function StaffingSection({ data, reload }: P) {
                   })}
                 </tr>
               ))}
-              <HourRows
+              {minFree == null && <HourRows
                 team={team} lead={1}
                 limit={data.teamRules.find((r) => r.team_id === team)?.warn_left}
-                days={weekdays.map((wd) => ({ weekday: wd, shifts: tpls.map((t) => ({ template: t, people: defaultStaffing(data, team, t.id, wd).min ?? 0 })) }))}
-              />
+                days={weekdays.map((wd) => ({ weekday: wd, shifts: tpls.map((t) => templateShift(t, defaultStaffing(data, team, t.id, wd).min ?? 0)) }))}
+              />}
             </tbody>
           </table>
         </div>

@@ -141,3 +141,69 @@ describe("smart assign keeps the minimums and everyone's day off", () => {
     expect(r.short.length).toBeGreaterThan(0);
   });
 });
+
+describe("smart assign for a team that keeps people free every hour", () => {
+  const shift = (id: string, start: string, end: string, sort: number) => ({ ...data.templates[0], id, name: id, sort, break_minutes: 60, segments: [{ start, end }] });
+  const split = { ...data.templates[0], id: "split", name: "split", sort: 9, break_minutes: 60, segments: [{ start: "06:00", end: "13:00" }, { start: "17:00", end: "19:00" }] };
+  const eight = ["a", "b", "c", "d", "e", "f", "g", "h"].map(person);
+  const hourly = {
+    ...data, people: eight, allPeople: eight, coverage: [], teamRules: [{ team_id: T, fixed_off_cap: null, dayoff_weekdays: null, min_free: 2 }],
+    templates: [shift("6", "06:00", "15:00", 1), shift("7", "07:00", "16:00", 2), shift("8", "08:00", "17:00", 3), shift("10", "10:00", "19:00", 4), split],
+    staffing: [1, 2, 3, 4, 5].map((weekday) => ({ id: `six${weekday}`, team_id: T, shift_template_id: "6", weekday, min_people: 3, max_people: null })),
+  } as WorkspaceData;
+  const wish = (id: string, p1: string, off: number): [string, Preference] => [id, { ...pref(id, off), shift_p1: p1 }];
+  const plan = (prefs: Map<string, Preference>, cells = new Map<string, Assignment>(), d = hourly, ppl = eight) =>
+    smartAssign({ workspaceId: WS, days, people: ppl, cells, prefs, scores: new Map([["h", 5]]), settings: DEFAULT_SETTINGS(WS), data: d, tasks: [] });
+  const on = (r: ReturnType<typeof plan>, date: string) => r.changes.filter((c) => c.after.date === date && c.after.kind === "shift").map((c) => c.after.shift_template_id);
+  const all7 = new Map(eight.map((p, i) => wish(p.id, "7", i % 7)));
+
+  it("covers every hour and the minimums even when everyone asks for the same shift", () => {
+    const r = plan(all7);
+    expect(r.thin).toEqual([]);
+    expect(r.short).toEqual([]);
+    for (const d of days) expect(on(r, d).filter((s) => s === "10").length, d).toBeGreaterThanOrEqual(2);
+  });
+
+  it("gives the shift to whoever is owed the most, and everyone their day off", () => {
+    const r = plan(all7);
+    expect(r.changes.filter((c) => c.after.person_id === "h" && c.after.shift_template_id === "7").length).toBeGreaterThanOrEqual(5);
+    for (const p of eight) expect(offDays(r, p.id), p.id).toHaveLength(1);
+  });
+
+  it("doesn't let everyone take the same day off, though the minimums alone would", () => {
+    const r = plan(new Map(eight.map((p) => wish(p.id, "7", 0))));
+    expect(on(r, days[6]).length).toBeGreaterThanOrEqual(4);
+    expect(r.thin).toEqual([]);
+  });
+
+  it("only puts someone on a split shift when they asked for it", () => {
+    expect(plan(all7).changes.some((c) => c.after.shift_template_id === "split")).toBe(false);
+    const r = plan(new Map([wish("a", "split", 0)]));
+    const splits = r.changes.filter((c) => c.after.shift_template_id === "split");
+    expect(splits.length).toBeGreaterThan(0);
+    expect(new Set(splits.map((c) => c.after.person_id))).toEqual(new Set(["a"]));
+    expect(r.thin).toEqual([]);
+  });
+
+  it("lists the hours it can't cover, with who is working", () => {
+    const three = eight.slice(0, 3);
+    const r = plan(new Map(), new Map(), { ...hourly, people: three, allPeople: three }, three);
+    expect(r.thin.length).toBeGreaterThan(0);
+    expect(r.thin[0].working).toBeLessThanOrEqual(r.thin[0].needed);
+  });
+
+  it("works around cells that are already filled", () => {
+    const early = ["a", "b", "c"].map((id): [string, Assignment] => [cellKey(id, days[0]), {
+      workspace_id: WS, person_id: id, date: days[0], kind: "shift", shift_template_id: "6", segments: null, overtime_segments: null, leave_type_id: null, location: "onsite", key_id: null, tag_ids: [],
+    }]);
+    const r = plan(all7, new Map(early));
+    expect(r.thin.filter((x) => x.date === days[0])).toEqual([]);
+    expect(on(r, days[0]).filter((s) => s === "10").length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("without the number, nothing changes", () => {
+    const r = plan(all7, new Map(), { ...hourly, teamRules: [] });
+    expect(r.thin).toEqual([]);
+    expect(on(r, days[0]).filter((s) => s === "10").length).toBeLessThan(2);
+  });
+});

@@ -18,7 +18,11 @@ import { Button, Modal, Skeleton } from "@/components/ui";
 import { supabase } from "@/lib/supabase/client";
 import { useWorkspaceData } from "@/lib/use-workspace-data";
 import { can, type Assignment, type Kind, type Person, type ShiftTemplate, type Week } from "@/lib/types";
-import { iso, weekDays, weekStartOf, hours } from "@/lib/time";
+import { iso, weekDays, weekStartOf, weekdayIndex, hours } from "@/lib/time";
+import { offChatTasks } from "@/lib/hour-coverage";
+import { cellShift, teamHours, thinHours, thinText, type ThinHour } from "@/lib/cover-hours";
+import { useTaskTemplates } from "@/lib/tasks-data";
+import type { TaskTemplate } from "@/lib/tasks";
 import { cn } from "@/lib/cn";
 import { Cell } from "./cell";
 import { CellEditor, type EditorSave } from "./cell-editor";
@@ -26,7 +30,7 @@ import { ShiftCounts } from "./shift-counts";
 import { StaffingDialog } from "./staffing-dialog";
 import { applyWeekOverrides, NO_OVERRIDES, type WeekOverrides, type WeekCoverage, type WeekStaffing } from "@/lib/week-staffing";
 import { DatePicker } from "@/components/pickers";
-import { DEFAULT_SETTINGS, WEEKDAY_SHORT, smartAssign, type OutcomeRow, type PrefSettings, type Preference, type SmartResult } from "@/lib/preferences";
+import { DEFAULT_SETTINGS, WEEKDAY_SHORT, allowedTemplates, smartAssign, type OutcomeRow, type PrefSettings, type Preference, type SmartResult } from "@/lib/preferences";
 import { ScheduleTabs } from "./tabs";
 import { RequestDialog, cellLabel } from "./swaps-view";
 import { PreferencesPanel } from "@/components/preferences-page";
@@ -169,6 +173,26 @@ export function ScheduleBoard() {
   }, [data, team, query, workspace.id, mine, me.id]);
   const rows: Person[] = useMemo(() => groups.flatMap((g) => g.people), [groups]);
   const teamIdsInView = useMemo(() => groups.map((g) => g.team.id).filter((x) => x !== "none"), [groups]);
+  // Teams that keep a number of people free every hour, and the hours that are under it once someone is on the schedule.
+  const minFree = useMemo(() => new Map((data?.teamRules ?? []).flatMap((r) => (r.min_free != null ? [[r.team_id, r.min_free] as const] : []))), [data]);
+  const { data: taskTemplates } = useTaskTemplates(workspace.id);
+  const thinByDay = useMemo(() => {
+    const out = new Map<string, { team: { id: string; name: string }; min: number; hours: ThinHour[] }[]>();
+    if (!data || !taskTemplates) return out;
+    const byId = new Map(data.templates.map((t) => [t.id, t]));
+    for (const team of data.teams) {
+      const min = minFree.get(team.id);
+      if (min == null || !teamIdsInView.includes(team.id)) continue;
+      const crew = data.people.filter((p) => p.active && p.team_id === team.id), covers = teamHours(allowedTemplates({ team_id: team.id }, data));
+      for (const d of days) {
+        const on = crew.flatMap((p) => cellShift(cells.get(cellKey(p.id, d)), byId) ?? []);
+        if (!on.length) continue;
+        const thin = thinHours(on, offChatTasks(taskTemplates, team.id, weekdayIndex(d), d).timed, covers, min);
+        out.set(d, [...(out.get(d) ?? []), ...(thin.length ? [{ team, min, hours: thin }] : [])]);
+      }
+    }
+    return out;
+  }, [data, taskTemplates, minFree, teamIdsInView, days, cells]);
 
   // ── Load the week ──
   // Which week the state on screen belongs to (state, so it changes in the same render as the data).
@@ -614,17 +638,21 @@ export function ScheduleBoard() {
     if (!data) return;
     setSmart({ plan: null, loading: true, prefs: 0 });
     const sb = supabase();
-    const [p, sc, st] = await Promise.all([
+    const [p, sc, st, tk] = await Promise.all([
       sb.from("preferences").select("*").eq("week_start", weekStart).in("person_id", rows.map((r) => r.id)),
       sb.rpc("agent_scores", { p_ws: workspace.id, p_before: weekStart }),
       sb.from("preference_settings").select("*").eq("workspace_id", workspace.id).maybeSingle(),
+      sb.from("task_templates").select("*").eq("workspace_id", workspace.id),
     ]);
-    if (p.error || sc.error) { toast.error("Couldn't load preferences", { description: (p.error ?? sc.error)?.message }); setSmart(null); return; }
+    // Without the tasks the hours would look better covered than they are.
+    const failed = p.error ?? sc.error ?? tk.error;
+    if (failed) { toast.error("Couldn't load what Smart assign needs", { description: failed.message }); setSmart(null); return; }
     const prefs = new Map(((p.data ?? []) as Preference[]).map((x) => [x.person_id, x]));
     const scores = new Map(((sc.data ?? []) as { person_id: string; score: number }[]).map((x) => [x.person_id, Number(x.score)]));
     const plan = smartAssign({
       workspaceId: workspace.id, days, people: rows, cells, prefs, scores,
       settings: (st.data as PrefSettings) ?? DEFAULT_SETTINGS(workspace.id), data: effData ?? data, fixedOff,
+      tasks: (tk.data ?? []) as TaskTemplate[],
     });
     setSmart({ plan, loading: false, prefs: prefs.size });
   }
@@ -917,6 +945,7 @@ export function ScheduleBoard() {
                 </div>
                 {days.map((d) => {
                   const st = staffingFor(d, cells, rows, effData ?? data, teamIdsInView);
+                  const thin = thinByDay.get(d) ?? [], thinCount = thin.reduce((n, x) => n + x.hours.length, 0);
                   const flags = keyFlags(d, cells, rows, maps.templates, data.keys);
                   const isToday = d === today;
                   return (
@@ -946,15 +975,21 @@ export function ScheduleBoard() {
                           <div
                             className={cn(
                               "mt-1.5 w-fit cursor-default whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] font-medium",
-                              st.underCount ? "bg-bad/15 text-bad" : st.lines.length ? "bg-ok/12 text-ok" : "bg-surface-2 text-text-3",
+                              st.underCount || thinCount ? "bg-bad/15 text-bad" : st.lines.length || thinByDay.has(d) ? "bg-ok/12 text-ok" : "bg-surface-2 text-text-3",
                             )}
                           >
-                            {st.onShift} on{st.short ? ` · ${st.short} short` : ""}
+                            {st.onShift} on{st.short ? ` · ${st.short} short` : ""}{thinCount ? ` · ${thinCount}h low` : ""}
                           </div>
                         </Tooltip.Trigger>
                         <Tooltip.Portal>
                           <Tooltip.Content sideOffset={6} className="menu-panel anim-pop w-56 px-3 py-2 text-[12px]">
-                            {st.lines.length === 0 && <div className="text-text-3">No staffing rules for this day</div>}
+                            {st.lines.length === 0 && !thinByDay.has(d) && <div className="text-text-3">No staffing rules for this day</div>}
+                            {thin.map((x) => (
+                              <div key={x.team.id} className="mb-1 border-b border-line pb-1 text-bad">
+                                {teamIdsInView.length > 1 ? `${x.team.name}: fewer` : "Fewer"} than {x.min} people free
+                                {x.hours.length ? <div className="text-text-2">{thinText(x.hours)}</div> : null}
+                              </div>
+                            ))}
                             {st.lines.map((l) => (
                               <div key={l.label} className="flex justify-between py-0.5">
                                 <span className="text-text-2">{l.label}</span>
@@ -1264,7 +1299,7 @@ export function ScheduleBoard() {
           open={!!smart}
           onOpenChange={(o) => !o && setSmart(null)}
           title="Smart assign"
-          description={`Fills the empty cells for the ${rows.length} people in view, giving everyone a day off and covering the staffing minimums first, then following their preferences. Fixed days off go in first, then the highest owed points go first. Cells that already have something stay as they are, and you can undo it.`}
+          description={`Fills the empty cells for the ${rows.length} people in view, giving everyone a day off, covering ${rows.some((p) => p.team_id && minFree.has(p.team_id)) ? "every hour and " : ""}the staffing minimums first, then following their preferences. Fixed days off go in first, then the highest owed points go first. Cells that already have something stay as they are, and you can undo it.`}
           footer={
             <>
               <Button variant="ghost" onClick={() => setSmart(null)}>Cancel</Button>
@@ -1301,6 +1336,19 @@ export function ScheduleBoard() {
                   ))}
                 </div>
               </div>
+              {smart.plan.thin.length > 0 && (
+                <div className="rounded-xl bg-warn/10 px-3 py-2 text-[12px] text-warn">
+                  <p className="flex items-center gap-1.5 font-medium"><AlertTriangle size={12} /> {smart.plan.thin.reduce((n, x) => n + x.hours.length, 0)} hour{smart.plan.thin.reduce((n, x) => n + x.hours.length, 0) === 1 ? "" : "s"} still short of people free</p>
+                  <ul className="mt-1 grid max-h-32 gap-0.5 overflow-y-auto">
+                    {smart.plan.thin.map((x) => (
+                      <li key={`${x.date}|${x.team_id}`}>
+                        {format(parseISO(x.date), "EEE d MMM")} · {rows.some((p) => p.team_id !== x.team_id) ? `${data.teams.find((t) => t.id === x.team_id)?.name ?? "No team"} · ` : ""}{thinText(x.hours)}, {x.minFree} wanted.{" "}
+                        {x.working < x.needed ? `${x.working} working, ${x.needed} needed to cover every hour.` : "The cells already filled, or the shift maximums that day, don't allow more."}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               {smart.plan.short.length > 0 && (
                 <div className="rounded-xl bg-warn/10 px-3 py-2 text-[12px] text-warn">
                   <p className="flex items-center gap-1.5 font-medium"><AlertTriangle size={12} /> {smart.plan.short.reduce((n, x) => n + x.min - x.have, 0)} short of this week&apos;s minimums</p>
@@ -1308,7 +1356,7 @@ export function ScheduleBoard() {
                     {smart.plan.short.map((x) => (
                       <li key={`${x.date}|${x.team_id}|${x.shift_template_id}`}>
                         {format(parseISO(x.date), "EEE d MMM")} · {rows.some((p) => p.team_id !== x.team_id) ? `${data.teams.find((t) => t.id === x.team_id)?.name ?? "No team"} · ` : ""}{maps.templates.get(x.shift_template_id)?.name}: {x.have} of {x.min}.{" "}
-                        {x.available < x.needed ? `${x.available} available, ${x.needed} needed that day.` : "The cells already filled that day leave no one for it."}
+                        {x.available < x.needed ? `${x.available} available, ${x.needed} needed that day.` : minFree.has(x.team_id) ? "Covering every hour and the cells already filled leave no one for it." : "The cells already filled that day leave no one for it."}
                       </li>
                     ))}
                   </ul>
