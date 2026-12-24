@@ -26,7 +26,8 @@ export async function proxy(request: NextRequest) {
   if (!data.user && !isPublic) {
     const url = request.nextUrl.clone();
     url.pathname = "/sign-in";
-    url.searchParams.set("next", path);
+    url.search = "";
+    url.searchParams.set("next", path + request.nextUrl.search); // links from notifications carry the week
     return NextResponse.redirect(url);
   }
   if (data.user && (path === "/sign-in" || path === "/")) {
@@ -39,5 +40,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\.(?:svg|png|jpg|ico)$).*)"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|sw\\.js$|.*\.(?:svg|png|jpg|ico)$).*)"],
 };

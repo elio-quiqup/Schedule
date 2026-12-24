@@ -1,0 +1,4 @@
+# Only what a redeploy must not get wrong.
+[functions.push]
+# Called by the database, not by signed-in people: it checks its own secret (kept in Vault) instead.
+verify_jwt = false

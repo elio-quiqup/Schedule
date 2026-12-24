@@ -19,10 +19,12 @@ export type CellProps = {
   publicNote?: string;
   keyNotHeld?: boolean;
   justChanged?: boolean;
+  /** What was here before a published change ("Was 8 AM–5 PM"). Set only while changes are shown. */
+  was?: string;
 };
 
 export const Cell = memo(function Cell({
-  a, selected, active, templates, tags, keys, leaveTypes, privateNote, publicNote, keyNotHeld, justChanged,
+  a, selected, active, templates, tags, keys, leaveTypes, privateNote, publicNote, keyNotHeld, justChanged, was,
 }: CellProps) {
   let body: React.ReactNode;
   let style: React.CSSProperties = {};
@@ -35,7 +37,7 @@ export const Cell = memo(function Cell({
     const t = a.shift_template_id ? templates.get(a.shift_template_id) : undefined;
     const color = t?.color ?? "#8a8a8a";
     const custom = !!a.segments?.length;
-    const split = (a.segments?.length ?? t?.segments.length ?? 0) > 1;
+    const split = !was && (a.segments?.length ?? t?.segments.length ?? 0) > 1;
     style = { background: alpha(color, 0.2), boxShadow: `inset 0 0 0 1px ${alpha(color, 0.35)}` };
     const ot = overtimeMinutes(a);
     body = (
@@ -99,7 +101,12 @@ export const Cell = memo(function Cell({
         )}
         style={style}
       >
-        {body}
+        {was ? (
+          <span className="flex min-w-0 flex-1 flex-col justify-center leading-[1.25]" title={was}>
+            <span className="flex min-w-0 items-center gap-1">{a ? body : <span className="text-text-3">Nothing</span>}</span>
+            <span className="truncate text-[10px] font-medium text-warn">{was}</span>
+          </span>
+        ) : body}
         <span className="ml-auto flex shrink-0 items-center gap-0.5 pl-1">
           {a?.location === "remote" && a.kind === "shift" && <Home size={11} className="opacity-75" aria-label="Remote" />}
           {key && (
@@ -119,6 +126,7 @@ export const Cell = memo(function Cell({
           </span>
         )}
       </div>
+      {was && <div className="pointer-events-none absolute inset-x-1 inset-y-1 rounded-[9px] ring-2 ring-inset ring-warn" />}
       {selected && (
         <div
           className={cn(

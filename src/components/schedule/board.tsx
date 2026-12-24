@@ -10,7 +10,7 @@ import {
   ChevronLeft, ChevronRight, Copy, Redo2, Undo2, Search, KeyRound, Home, Building2, Tag as TagIcon, CalendarOff,
   Plane, Thermometer, Hourglass, Eraser, ClipboardPaste, Pencil, StickyNote, AlertTriangle, Check, Clock3, MousePointer2,
   ChevronDown, Send, Users, CalendarDays, LayoutList, Grid2x2Plus, SlidersHorizontal, CalendarCheck2,
-  MoreHorizontal, Eye, EyeOff, ArrowLeftRight, X, Repeat, ListOrdered, User,
+  MoreHorizontal, Eye, EyeOff, ArrowLeftRight, X, Repeat, ListOrdered, User, History, UserCheck,
 } from "lucide-react";
 import { useApp } from "@/components/app-context";
 import { Button, Modal, Skeleton } from "@/components/ui";
@@ -30,6 +30,8 @@ import { ScheduleTabs } from "./tabs";
 import { RequestDialog, cellLabel } from "./swaps-view";
 import { PreferencesPanel } from "@/components/preferences-page";
 import { RecurringDialog } from "./recurring-dialog";
+import { PublishDialog, SeenDialog, useWeekChanges } from "./changes";
+import { wasText } from "@/lib/schedule-changes";
 import {
   blankAssignment, cellKey, heldBy, keyFlags, overtimeMinutes, splitKey, staffingFor, toRow, workedMinutes,
 } from "./logic";
@@ -72,6 +74,19 @@ export function ScheduleBoard() {
     if (qParam == null) return;
     setQuery(qParam); setSearchOpen(true); setTeam("all");
   }, [qParam]);
+  // Published changes marked on the board. Notifications link here with ?week=<Monday>&changes=1.
+  const [showChanges, setShowChanges] = useState(false);
+  const [seenOpen, setSeenOpen] = useState(false);
+  const [publishOpen, setPublishOpen] = useState(false);
+  const weekParam = params.get("week"), changesParam = params.get("changes");
+  useEffect(() => {
+    if (!weekParam) return;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(weekParam) && !Number.isNaN(parseISO(weekParam).getTime())) {
+      setWeekStart(iso(weekStartOf(parseISO(weekParam))));
+      setShowChanges(changesParam === "1");
+    }
+    router.replace("/schedule"); // so the same link works again later
+  }, [weekParam, changesParam, router]);
   const [cells, setCells] = useState<Map<string, Assignment>>(new Map());
   const [notes, setNotes] = useState<NoteMap>(new Map());
   const [week, setWeek] = useState<Week | null>(null);
@@ -229,9 +244,15 @@ export function ScheduleBoard() {
         clearTimeout(t);
         t = setTimeout(() => { if (pendingWrites.current === 0) loadWeek(); }, 900);
       })
+      // A publish or an approved swap: people who see the published schedule get it straight away.
+      .on("postgres_changes", { event: "*", schema: "public", table: "schedule_weeks", filter: `workspace_id=eq.${workspace.id}` }, () => {
+        if (editable) return; // planners look at the draft, covered above
+        clearTimeout(t);
+        t = setTimeout(loadWeek, 900);
+      })
       .subscribe();
     return () => { clearTimeout(t); sb.removeChannel(ch); };
-  }, [workspace.id, loadWeek]);
+  }, [workspace.id, loadWeek, editable]);
 
   useEffect(() => {
     if (!editable || !showPrefs) return;
@@ -612,11 +633,28 @@ export function ScheduleBoard() {
     });
   }
 
-  async function publish() {
+  const changes = useWeekChanges(week && week.version > 0 && shownKey === snapKey ? week.id : null, me.id);
+  // New to me first; once confirmed, the button still shows everything that changed.
+  const marked = changes.unseen.length ? changes.unseen : changes.all;
+  const was = useMemo(() => {
+    const m = new Map<string, string>();
+    if (showChanges && maps) for (const c of marked) m.set(cellKey(c.person_id, c.date), wasText(c, maps));
+    return m;
+  }, [showChanges, maps, marked]);
+  const myUnseen = changes.unseen.filter((c) => c.person_id === me.id).length;
+  async function gotIt() {
+    const err = await changes.ack();
+    if (err) { toast.error("Couldn't save that", { description: err.message }); return; }
+    setShowChanges(false);
+  }
+
+  async function publish(notify: boolean) {
     setPublishing(true);
-    const { data: v, error } = await supabase().rpc("publish_week", { p_workspace: workspace.id, p_week_start: weekStart });
+    const { data: v, error } = await supabase().rpc("publish_week", { p_workspace: workspace.id, p_week_start: weekStart, p_notify: notify });
     setPublishing(false);
+    setPublishOpen(false);
     if (error) { toast.error("Couldn't publish", { description: error.message }); return; }
+    loadWeek();
     setWeek((w) => ({ ...(w ?? ({} as Week)), status: "published", version: v as number, has_unpublished_changes: false, published_at: new Date().toISOString() }));
     toast.success(`Week published · v${v}`, { description: "Agents can now see this schedule." });
   }
@@ -701,9 +739,9 @@ export function ScheduleBoard() {
               <Button
                 size="sm"
                 variant="primary"
-                loading={publishing}
+                loading={publishing && !publishOpen}
                 disabled={!!week && week.version > 0 && !week.has_unpublished_changes}
-                onClick={publish}
+                onClick={() => setPublishOpen(true)}
               >
                 {week && week.version > 0 && !week.has_unpublished_changes ? <><Check size={14} /> Published</> : <><Send size={13} /> {week && week.version > 0 ? "Publish update" : "Publish week"}</>}
               </Button>
@@ -726,6 +764,9 @@ export function ScheduleBoard() {
                           {customStaffing && <span className="ml-auto rounded bg-accent/15 px-1 text-[10px] font-semibold text-accent">Custom</span>}
                         </Dropdown.Item>
                       </>
+                    )}
+                    {editable && changes.all.length > 0 && (
+                      <Dropdown.Item className="menu-item" onSelect={() => setSeenOpen(true)}><UserCheck size={14} /> Who has seen the changes…</Dropdown.Item>
                     )}
                     {canCounts && (
                       <Dropdown.Item className="menu-item" onSelect={() => {
@@ -782,6 +823,13 @@ export function ScheduleBoard() {
               <ListOrdered size={14} /> Preferences
             </Button>
           )}
+          {changes.all.length > 0 && (
+            <Button size="sm" variant="secondary" aria-pressed={showChanges} onClick={() => setShowChanges((v) => !v)}
+              title={showChanges ? "Hide what changed" : "Mark what changed on this week, with the old shift under the new one"} className={cn(showChanges && "border-accent/50 text-accent")}>
+              <History size={14} /> {showChanges ? "Hide changes" : "Show changes"}
+              {changes.unseen.length > 0 && <span className="grid h-4 min-w-4 place-items-center rounded-full bg-warn/20 px-1 text-[10px] font-semibold tabular-nums text-warn">{changes.unseen.length}</span>}
+            </Button>
+          )}
           <div className="ml-auto flex items-center gap-1.5">
             <Button size="sm" variant="secondary" aria-label="Previous week" onClick={() => setWeekStart(iso(addDays(parseISO(weekStart), -7)))}><ChevronLeft size={15} /></Button>
             <Button size="sm" variant="secondary" onClick={() => setWeekStart(iso(weekStartOf(new Date())))}>Today</Button>
@@ -794,7 +842,8 @@ export function ScheduleBoard() {
           </div>
         </div>
 
-        {!editable && me.workspace_id === workspace.id && prefSettings && (
+        {/* Out of the way while someone is looking at what changed. */}
+        {!editable && !(showChanges && changes.all.length > 0) && me.workspace_id === workspace.id && prefSettings && (
           <PreferencesPanel
             week={weekStart > iso(weekStartOf(new Date())) ? weekStart : iso(addDays(weekStartOf(new Date()), 7))}
             data={data}
@@ -805,6 +854,23 @@ export function ScheduleBoard() {
         {!editable && (!week || week.version === 0) && !loading && (
           <div className="anim-rise mt-4 rounded-2xl border border-line bg-surface px-5 py-4 text-[13px] text-text-2">
             This week isn&apos;t published yet. You&apos;ll see your shifts here once your team lead publishes it.
+          </div>
+        )}
+
+        {showChanges && !loading && changes.all.length > 0 && (
+          <div className="anim-rise mt-4 flex flex-wrap items-center gap-3 rounded-2xl border border-warn/40 bg-warn/10 px-4 py-2.5 text-[13px]">
+            <span className="min-w-0 flex-1">
+              {changes.unseen.length > 0 ? (
+                <>
+                  <span className="font-medium">{changes.unseen.length === 1 ? "1 day changed" : `${changes.unseen.length} days changed`} since you last looked{me.workspace_id === workspace.id && !me.off_rosters ? (myUnseen ? `, ${myUnseen} of them yours` : ", none of them yours") : ""}.</span>{" "}
+                </>
+              ) : <span className="font-medium">Everything that changed since this week was first published. </span>}
+              <span className="text-text-2">The old shift is under the new one.</span>
+            </span>
+            {editable && <Button size="sm" variant="ghost" onClick={() => setSeenOpen(true)}><UserCheck size={14} /> Who has seen it</Button>}
+            {changes.unseen.length > 0
+              ? <Button size="sm" variant="primary" onClick={gotIt}><Check size={14} /> Got it</Button>
+              : <Button size="sm" variant="ghost" onClick={() => setShowChanges(false)}>Hide</Button>}
           </div>
         )}
 
@@ -986,6 +1052,7 @@ export function ScheduleBoard() {
                                   publicNote={n?.public}
                                   keyNotHeld={!!a?.key_id && !heldBy(data.holdings, a.key_id, p.id)}
                                   justChanged={flash.has(k)}
+                                  was={was.get(k)}
                                 />
                                 {fixedOff.has(k) && (
                                   <span
@@ -1175,6 +1242,14 @@ export function ScheduleBoard() {
           workspaceId={workspace.id}
           count={editor && sel.has(cellKey(editor.personId, editor.date)) ? sel.size : 1}
         />
+
+        {publishOpen && (
+          <PublishDialog workspaceId={workspace.id} weekStart={weekStart} weekEnd={days[6]} people={data.people}
+            onClose={() => setPublishOpen(false)} onPublish={publish} publishing={publishing} />
+        )}
+        {seenOpen && (
+          <SeenDialog changes={changes.all} seen={changes.seen} people={data.people} templates={maps.templates} leaveTypes={maps.leaveTypes} onClose={() => setSeenOpen(false)} />
+        )}
 
         <Modal
           open={!!smart}

@@ -1,99 +1,120 @@
 "use client";
-// Notifications: the opt-in and the bell.
-//
-// Today: each person can opt in (we ask the browser for permission and store their
-// choice in user_settings). Nothing is sent yet.
-//
-// Extension point: when notifications ship, feed `items` into <NotificationBell>
-// (e.g. from a `notifications` table over realtime) and send browser notifications
-// only to people with notifications_enabled = true and permission 'granted'.
-import { useCallback, useEffect, useState } from "react";
+// The bell: everything this person has been told, newest first, live.
+// Rows are written by the database only (see the notifications migration). No email is ever sent.
+import { useCallback, useEffect } from "react";
+import { useRouter } from "next/navigation";
 import * as Popover from "@radix-ui/react-popover";
-import { Bell, BellOff } from "lucide-react";
-import { toast } from "sonner";
+import { ArrowLeftRight, Bell, CalendarCheck2, CalendarDays, ClipboardList, Clock3, type LucideIcon } from "lucide-react";
+import { formatDistanceToNowStrict, parseISO } from "date-fns";
 import { supabase } from "@/lib/supabase/client";
+import { onTableChange } from "@/lib/supabase/live";
+import { invalidate, setCached, useCached } from "@/lib/cache";
+import type { useDesktopAlerts } from "@/lib/desktop-alerts";
 import { cn } from "@/lib/cn";
 
-type Perm = "granted" | "denied" | "default" | "unsupported";
-export type NotifyState = { enabled: boolean; permission: Perm; loading: boolean };
+type Notification = { id: string; kind: string; title: string; body: string | null; href: string | null; created_at: string; read_at: string | null };
+const ICONS: Record<string, LucideIcon> = {
+  schedule_published: CalendarDays, schedule_changed: CalendarDays, swap: ArrowLeftRight, correction: Clock3, task: ClipboardList, fixed_off: CalendarCheck2,
+};
+const SHOWN = 40;
 
-const browserPerm = (): Perm =>
-  typeof window === "undefined" || !("Notification" in window) ? "unsupported" : (Notification.permission as Perm);
+function useNotifications(personId: string) {
+  const key = `notif:${personId}`;
+  const { data, error } = useCached<{ items: Notification[]; unread: number }>(key, async () => {
+    const sb = supabase();
+    const [list, count] = await Promise.all([
+      sb.from("notifications").select("id, kind, title, body, href, created_at, read_at").eq("person_id", personId).order("created_at", { ascending: false }).limit(SHOWN),
+      sb.from("notifications").select("id", { count: "exact", head: true }).eq("person_id", personId).is("read_at", null),
+    ]);
+    if (list.error) throw new Error(list.error.message);
+    return { items: (list.data ?? []) as Notification[], unread: count.count ?? 0 };
+  });
 
-export function useNotificationPref(personId: string) {
-  const [state, setState] = useState<NotifyState>({ enabled: false, permission: "default", loading: true });
+  useEffect(() => onTableChange("notifications", `person_id=eq.${personId}`, () => invalidate(key)), [personId, key]);
 
+  // null = all of them
+  const markRead = useCallback(async (ids: string[] | null) => {
+    setCached<{ items: Notification[]; unread: number }>(key, (old) => {
+      if (!old) return { items: [], unread: 0 };
+      const now = new Date().toISOString();
+      const hit = (n: Notification) => !n.read_at && (!ids || ids.includes(n.id));
+      return { items: old.items.map((n) => (hit(n) ? { ...n, read_at: now } : n)), unread: ids ? Math.max(0, old.unread - old.items.filter(hit).length) : 0 };
+    });
+    await supabase().rpc("notifications_read", { p_ids: ids });
+    invalidate(key);
+  }, [key]);
+
+  // Opened from a desktop alert: ?n=<id> marks that one read.
   useEffect(() => {
-    let live = true;
-    supabase().from("user_settings").select("notifications_enabled").eq("person_id", personId).maybeSingle()
-      .then(({ data }: { data: { notifications_enabled: boolean } | null }) => {
-        if (!live) return;
-        const permission = browserPerm();
-        // If they revoked permission in the browser, treat them as off.
-        setState({ enabled: !!data?.notifications_enabled && permission === "granted", permission, loading: false });
-      });
-    return () => { live = false; };
-  }, [personId]);
+    const url = new URL(window.location.href);
+    const n = url.searchParams.get("n");
+    if (!n) return;
+    url.searchParams.delete("n");
+    window.history.replaceState(window.history.state, "", url);
+    if (/^[0-9a-f-]{36}$/i.test(n)) supabase().rpc("notifications_read", { p_ids: [n] }).then(() => invalidate(key));
+  }, [key]);
 
-  const save = useCallback(async (enabled: boolean, permission: Perm) => {
-    setState({ enabled, permission, loading: false });
-    const { error } = await supabase().from("user_settings").upsert(
-      { person_id: personId, notifications_enabled: enabled, notifications_permission: permission, updated_at: new Date().toISOString() },
-      { onConflict: "person_id" },
-    );
-    if (error) toast.error("Couldn't save your notification choice", { description: error.message });
-  }, [personId]);
-
-  const toggle = useCallback(async () => {
-    if (state.enabled) { await save(false, browserPerm()); toast("Notifications turned off"); return; }
-    const current = browserPerm();
-    if (current === "unsupported") { toast.error("This browser doesn't support notifications"); return; }
-    if (current === "denied") {
-      await save(false, "denied");
-      toast.error("Notifications are blocked for this site", { description: "Allow them in your browser's site settings, then try again." });
-      return;
-    }
-    const result = current === "granted" ? "granted" : ((await Notification.requestPermission()) as Perm);
-    if (result === "granted") { await save(true, "granted"); toast.success("Notifications enabled", { description: "We'll let you know once there's something to send." }); }
-    else { await save(false, result); toast("Notifications not enabled", { description: result === "denied" ? "You blocked them in the browser." : undefined }); }
-  }, [state.enabled, save]);
-
-  return { ...state, toggle };
+  return { items: data?.items, unread: data?.unread ?? 0, error, markRead };
 }
 
-export type NotificationItem = { id: string; title: string; body?: string; at: string; read?: boolean; href?: string };
+/** Its own component so the time is worked out when the list opens, not when the item arrived. */
+function Ago({ at }: { at: string }) {
+  return <span className="mt-0.5 block text-[11px] text-text-3">{formatDistanceToNowStrict(parseISO(at), { addSuffix: true })}</span>;
+}
 
-/** Bell in the top bar. Placeholder until notifications ship: pass `items` to light it up. */
-export function NotificationBell({ items = [], enabled }: { items?: NotificationItem[]; enabled: boolean }) {
-  const unread = items.filter((i) => !i.read).length;
+export function NotificationBell({ personId, desktop }: { personId: string; desktop: ReturnType<typeof useDesktopAlerts> }) {
+  const { items, unread, error, markRead } = useNotifications(personId);
+  const router = useRouter();
   return (
     <Popover.Root>
       <Popover.Trigger asChild>
-        <button aria-label="Notifications" className="press relative grid size-9 place-items-center rounded-lg text-text-2 hover:bg-surface-2 hover:text-text data-[state=open]:bg-surface-2">
+        <button aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"} className="press relative grid size-9 place-items-center rounded-lg text-text-2 hover:bg-surface-2 hover:text-text data-[state=open]:bg-surface-2">
           <Bell size={16} />
-          {unread > 0 && <span className="absolute right-2 top-2 size-2 rounded-full bg-accent ring-2 ring-bg" />}
+          {unread > 0 && (
+            <span className="absolute right-0.5 top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-bad px-1 text-[10px] font-semibold tabular-nums text-white ring-2 ring-bg">{unread > 9 ? "9+" : unread}</span>
+          )}
         </button>
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content align="end" sideOffset={6} collisionPadding={8} className="menu-panel anim-pop w-[320px] p-0">
-          <div className="flex items-center border-b border-line px-3.5 py-2.5 text-[13px] font-semibold">Notifications</div>
-          {items.length === 0 ? (
-            <div className="grid place-items-center gap-2 px-6 py-8 text-center">
-              {enabled ? <Bell size={18} className="text-text-3" /> : <BellOff size={18} className="text-text-3" />}
-              <p className="text-[13px] text-text-2">Nothing here yet.</p>
-              <p className="text-[12px] text-text-3">
-                {enabled ? "You're opted in. Updates like schedule changes will show up here." : "Turn on notifications from your profile menu to get updates here."}
-              </p>
-            </div>
+        <Popover.Content align="end" sideOffset={6} collisionPadding={8} className="menu-panel anim-pop w-[360px] p-0">
+          <div className="flex h-11 items-center border-b border-line px-3.5 text-[13px] font-semibold">
+            Notifications
+            {unread > 0 && <button onClick={() => markRead(null)} className="press ml-auto rounded-md px-1.5 py-1 text-[12px] font-medium text-text-2 hover:bg-surface-3 hover:text-text">Mark all as read</button>}
+          </div>
+          {!items ? (
+            <p className="px-3.5 py-8 text-center text-[13px] text-text-3">{error ? "Couldn't load your notifications." : "Loading…"}</p>
+          ) : items.length === 0 ? (
+            <p className="px-8 py-8 text-center text-[13px] text-text-3">Nothing yet. Schedule changes, swaps, tasks and corrections show up here.</p>
           ) : (
-            <ul className="max-h-80 overflow-y-auto py-1">
-              {items.map((n) => (
-                <li key={n.id} className={cn("px-3.5 py-2 text-[13px]", !n.read && "bg-accent/5")}>
-                  <div className="font-medium">{n.title}</div>
-                  {n.body && <div className="text-[12px] text-text-2">{n.body}</div>}
-                </li>
-              ))}
+            <ul className="max-h-[420px] overflow-y-auto p-1">
+              {items.map((n) => {
+                const Icon = ICONS[n.kind] ?? Bell;
+                return (
+                  <li key={n.id}>
+                    <Popover.Close asChild>
+                      <button
+                        onClick={() => { if (!n.read_at) markRead([n.id]); if (n.href) router.push(n.href); }}
+                        className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left hover:bg-surface-3"
+                      >
+                        <Icon size={15} className={cn("mt-0.5 shrink-0", n.read_at ? "text-text-3" : "text-text")} />
+                        <span className="min-w-0 flex-1">
+                          <span className={cn("block text-[13px] font-medium", n.read_at && "text-text-2")}>{n.title}</span>
+                          {n.body && <span className="mt-0.5 block whitespace-pre-line break-words text-[12px] text-text-2">{n.body}</span>}
+                          <Ago at={n.created_at} />
+                        </span>
+                        {!n.read_at && <span className="mt-1.5 size-2 shrink-0 rounded-full bg-bad"><span className="sr-only">Unread</span></span>}
+                      </button>
+                    </Popover.Close>
+                  </li>
+                );
+              })}
             </ul>
+          )}
+          {!desktop.enabled && !desktop.loading && desktop.permission !== "unsupported" && (
+            <div className="flex items-center gap-3 border-t border-line px-3.5 py-2.5 text-[12px] text-text-2">
+              <span className="flex-1">{desktop.permission === "denied" ? "Desktop notifications are blocked in your browser's site settings." : "Get these on your desktop too, even when Quiqshift is closed."}</span>
+              {desktop.permission !== "denied" && <button onClick={desktop.toggle} className="press shrink-0 rounded-lg bg-accent px-2.5 py-1.5 font-medium text-accent-ink">Turn on</button>}
+            </div>
           )}
         </Popover.Content>
       </Popover.Portal>

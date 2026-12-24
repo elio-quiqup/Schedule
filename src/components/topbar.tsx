@@ -10,7 +10,8 @@ import {
   Sun, Moon, Bell, BellOff, LogOut, Check, Menu,
 } from "lucide-react";
 import { useApp } from "./app-context";
-import { NotificationBell, useNotificationPref } from "./notifications";
+import { NotificationBell } from "./notifications";
+import { disconnectBrowser, useDesktopAlerts } from "@/lib/desktop-alerts";
 import { supabase } from "@/lib/supabase/client";
 import { cn } from "@/lib/cn";
 import { can, type OfficeKey, type Person, type ShiftTemplate, type Team } from "@/lib/types";
@@ -22,7 +23,7 @@ const useIsMac = () => useSyncExternalStore(noSubscribe, () => /Mac|iPhone|iPad/
 
 export function TopBar({ onMenu, menuOpen = false }: { onMenu?: () => void; menuOpen?: boolean } = {}) {
   const { me } = useApp();
-  const notify = useNotificationPref(me.id);
+  const notify = useDesktopAlerts(me.id);
   const [searchOpen, setSearchOpen] = useState(false);
   const isMac = useIsMac();
 
@@ -54,7 +55,7 @@ export function TopBar({ onMenu, menuOpen = false }: { onMenu?: () => void; menu
         <kbd className="hidden shrink-0 rounded-md border border-line bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] md:inline">{isMac ? "⌘K" : "Ctrl K"}</kbd>
       </button>
       <div className="flex items-center justify-end gap-1">
-        <NotificationBell enabled={notify.enabled} />
+        <NotificationBell personId={me.id} desktop={notify} />
         <ProfileMenu notify={notify} />
       </div>
       <SearchPalette open={searchOpen} onOpenChange={setSearchOpen} />
@@ -67,7 +68,7 @@ function applyTheme(t: "dark" | "light") {
   document.documentElement.dataset.theme = t;
   localStorage.setItem("theme", t);
 }
-function ProfileMenu({ notify }: { notify: ReturnType<typeof useNotificationPref> }) {
+function ProfileMenu({ notify }: { notify: ReturnType<typeof useDesktopAlerts> }) {
   const { me } = useApp();
   const [theme, setThemeState] = useState<"dark" | "light">("dark");
   useEffect(() => { setThemeState((document.documentElement.dataset.theme as "light") || "dark"); }, []);
@@ -110,11 +111,16 @@ function ProfileMenu({ notify }: { notify: ReturnType<typeof useNotificationPref
           <div className="menu-sep" />
           <Dropdown.Item className="menu-item" disabled={notify.loading} onSelect={(e) => { e.preventDefault(); notify.toggle(); }}>
             {notify.enabled ? <Bell size={14} /> : <BellOff size={14} />}
-            {notify.enabled ? "Notifications enabled" : "Enable notifications"}
+            Desktop notifications
             <span className={cn("ml-auto text-[11px]", notify.enabled ? "text-ok" : "text-text-3")}>{notify.enabled ? <Check size={13} /> : notifyLabel}</span>
           </Dropdown.Item>
           <div className="menu-sep" />
-          <form action="/auth/signout" method="post">
+          <form action="/auth/signout" method="post" onSubmit={async (e) => {
+            e.preventDefault();
+            const form = e.currentTarget;
+            await Promise.race([disconnectBrowser(), new Promise((r) => setTimeout(r, 1500))]);
+            form.submit(); // skips this handler
+          }}>
             <Dropdown.Item asChild className="menu-item w-full">
               <button type="submit"><LogOut size={14} /> Sign out</button>
             </Dropdown.Item>
